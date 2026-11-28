@@ -1,0 +1,18 @@
+.quick-ask-box {
+  width: 32em;
+  spacing: 8px;
+  padding: 4px;
+}
+
+.quick-ask-scroll {
+  max-height: 24em;
+}
+
+.quick-ask-status {
+  font-size: 0.9em;
+  opacity: 0.7;
+}
+
+.quick-ask-buttons {
+  spacing: 8px;
+}

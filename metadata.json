@@ -1,0 +1,8 @@
+{
+  "uuid": "claude-quick-ask@learning.local",
+  "name": "Claude Quick Ask",
+  "description": "Press a shortcut, ask Claude a question, and read the streamed answer in a panel popup.",
+  "shell-version": ["50"],
+  "settings-schema": "org.gnome.shell.extensions.claude-quick-ask",
+  "version": 1
+}

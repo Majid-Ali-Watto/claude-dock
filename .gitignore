@@ -1,0 +1,19 @@
+# Compiled GSettings schema (regenerate with: glib-compile-schemas schemas/)
+schemas/gschemas.compiled
+
+# Packaged extension (gnome-extensions pack)
+*.shell-extension.zip
+*.zip
+
+# Editors
+.vscode/
+.idea/
+*.swp
+*~
+
+# OS
+.DS_Store
+
+# Logs / local env
+*.log
+.env

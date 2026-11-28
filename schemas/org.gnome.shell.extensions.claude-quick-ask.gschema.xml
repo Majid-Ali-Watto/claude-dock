@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.claude-quick-ask"
+          path="/org/gnome/shell/extensions/claude-quick-ask/">
+    <key name="toggle-shortcut" type="as">
+      <default><![CDATA[['<Super><Alt>c']]]></default>
+      <summary>Shortcut that opens the Quick Ask popup</summary>
+    </key>
+    <key name="model" type="s">
+      <default>''</default>
+      <summary>Claude model ID</summary>
+      <description>Empty uses Claude Code's own default (the same as the terminal and VS Code).</description>
+    </key>
+    <key name="effort" type="s">
+      <choices>
+        <choice value=""/>
+        <choice value="low"/>
+        <choice value="medium"/>
+        <choice value="high"/>
+        <choice value="xhigh"/>
+        <choice value="max"/>
+      </choices>
+      <default>''</default>
+      <summary>Effort level</summary>
+      <description>Empty uses Claude Code's own default for the chosen model.</description>
+    </key>
+    <key name="permission-mode" type="s">
+      <choices>
+        <choice value="auto"/>
+        <choice value="acceptEdits"/>
+        <choice value="manual"/>
+        <choice value="plan"/>
+      </choices>
+      <default>'auto'</default>
+      <summary>Claude Code permission mode</summary>
+      <description>The popup cannot answer permission prompts, so actions that would prompt are denied.</description>
+    </key>
+    <key name="working-directory" type="s">
+      <default>''</default>
+      <summary>Folder Claude Code runs in</summary>
+      <description>Empty uses your home folder.</description>
+    </key>
+  </schema>
+</schemalist>
