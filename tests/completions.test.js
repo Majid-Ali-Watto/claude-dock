@@ -1,0 +1,47 @@
+import GLib from 'gi://GLib';
+
+import {mentionedPaths, suggest} from '../src/lib/commands/completions.js';
+import {equal, ok} from './assert.js';
+
+const files = {list: async () => ['src/', 'src/chat.js', 'src/chatList.js', 'README.md', 'my notes.txt']};
+const cliCommands = {slashCommands: ['compact', 'color', 'caveman'], skills: ['caveman'], terminalCommands: ['color']};
+const labels = items => items.map(i => i.label);
+
+export async function slashListsCatalogFirst() {
+    const items = await suggest('/', {cwd: '/', cliCommands, files});
+    equal(labels(items).slice(0, 3), ['/clear', '/compact', '/context'], 'first commands');
+    ok(labels(items).includes('/caveman'), 'skills included');
+    ok(!labels(items).includes('/color'), 'terminal-only commands hidden');
+}
+
+export async function commandsWithArgumentsWait() {
+    const [model] = await suggest('/mod', {cwd: '/', cliCommands, files});
+    equal([model.label, model.submit], ['/model', false], '/model waits for a value');
+}
+
+export async function commandValues() {
+    equal(labels(await suggest('/effort hi', {cwd: '/', cliCommands, files})), ['high', 'xhigh'], 'effort values');
+    equal(labels(await suggest('/permissions pl', {cwd: '/', cliCommands, files})), ['plan'], 'permission values');
+}
+
+export async function fileMentions() {
+    const items = await suggest('look at @chat', {cwd: '/', cliCommands, files});
+    equal(labels(items), ['src/chat.js', 'src/chatList.js'], 'matches');
+    equal([items[0].start, items[0].text], [8, '@src/chat.js '], 'replacement');
+    const [folder] = await suggest('@sr', {cwd: '/', cliCommands, files});
+    equal(folder.text, '@src/', 'folders keep the cursor inside');
+}
+
+export async function mentionedPathsResolveExistingFiles() {
+    const dir = GLib.dir_make_tmp('qa-test-XXXXXX');
+    GLib.file_set_contents(`${dir}/a.txt`, 'x');
+    equal(await mentionedPaths('read @a.txt, then @missing.txt', dir), [`${dir}/a.txt`], 'paths');
+    equal(await mentionedPaths(`see @${dir}/a.txt`, dir), [`${dir}/a.txt`], 'absolute path inside');
+}
+
+export async function mentionedPathsStayInsideTheFolder() {
+    const dir = GLib.dir_make_tmp('qa-test-XXXXXX');
+    GLib.mkdir_with_parents(`${dir}/work`, 0o700);
+    GLib.file_set_contents(`${dir}/secret.txt`, 'x');
+    equal(await mentionedPaths('@../secret.txt @/etc/hostname @~/', `${dir}/work`), [], 'outside paths ignored');
+}

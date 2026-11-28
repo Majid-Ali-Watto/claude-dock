@@ -1,0 +1,22 @@
+/* Light style. The input box uses the Shell theme's text-field colours
+   (StEntry in gnome-shell-light.css). */
+@import url("styles/base.css");
+
+/* The popup is one non-clickable menu item, which the theme dims as
+   insensitive; use the menu's normal text colour instead. */
+.qa-item, .qa-item:insensitive { color: #222226; }
+
+.qa-input { background-color: #e0e0e1; color: #222226; }
+.qa-input:hover { background-color: #d6d6d7; }
+.qa-input:focus {
+  background-color: st-mix(-st-accent-color, #e0e0e1, 5%);
+  box-shadow: inset 0 0 0 2px st-transparentize(-st-accent-color, 0.2);
+}
+.qa-entry, .qa-entry:hover, .qa-entry:focus { color: #222226; }
+.qa-entry StLabel.hint-text { color: rgba(34, 34, 38, 0.6); }
+
+.qa-tooltip {
+  background-color: rgba(250, 250, 250, 0.98);
+  color: #1e1e1e;
+  border: 1px solid rgba(0, 0, 0, 0.15);
+}

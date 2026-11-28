@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Claude Quick Ask panel icon: two sparkles (a common sign for AI). Symbolic: the Shell recolours it. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <path fill="#2e3436" d="M6.5 2.5c.55 3.6 2.4 5.45 6 6-3.6.55-5.45 2.4-6 6-.55-3.6-2.4-5.45-6-6 3.6-.55 5.45-2.4 6-6z"/>
+  <path fill="#2e3436" d="M12.75 .5c.3 1.6 1.15 2.45 2.75 2.75-1.6.3-2.45 1.15-2.75 2.75-.3-1.6-1.15-2.45-2.75-2.75 1.6-.3 2.45-1.15 2.75-2.75z"/>
+</svg>

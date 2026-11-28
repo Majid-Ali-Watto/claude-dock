@@ -1,9 +1,8 @@
-# Compiled GSettings schema (regenerate with: glib-compile-schemas schemas/)
-schemas/gschemas.compiled
+# Build output: packed zips, nested-shell screenshots and logs
+build/
 
-# Packaged extension (gnome-extensions pack)
-*.shell-extension.zip
-*.zip
+# Compiled GSettings schema (make schemas)
+src/schemas/gschemas.compiled
 
 # Editors
 .vscode/

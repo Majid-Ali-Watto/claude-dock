@@ -1,0 +1,174 @@
+// The list of chats shown in place of the conversation when the title in the
+// header is clicked: running and past chats, newest first, with a search box
+// and a rename button on each row.
+import Clutter from 'gi://Clutter';
+import GLib from 'gi://GLib';
+import Pango from 'gi://Pango';
+import St from 'gi://St';
+
+import {iconButton, setTooltip} from './widgets.js';
+
+export class ChatList {
+    constructor({onSelect, onDelete, onRename}) {
+        this._onSelect = onSelect;
+        this._onDelete = onDelete;
+        this._onRename = onRename;
+        this._chats = [];
+        this._activeId = null;
+        this._box = new St.BoxLayout({
+            orientation: Clutter.Orientation.VERTICAL,
+            style_class: 'qa-list',
+            x_expand: true,
+        });
+        const scroll = new St.ScrollView({
+            style_class: 'qa-scroll',
+            hscrollbar_policy: St.PolicyType.NEVER,
+            vscrollbar_policy: St.PolicyType.AUTOMATIC,
+            x_expand: true,
+            y_expand: true,
+        });
+        scroll.set_child(this._box);
+
+        // The search box outlives the rows, which are rebuilt on every update.
+        this._search = new St.Entry({
+            hint_text: 'Search chats…', style_class: 'qa-search', can_focus: true, x_expand: true,
+        });
+        setTooltip(this._search, 'Search your chats by title or by anything said in them. ' +
+            'Enter opens the first match.');
+        this._search.clutter_text.connect('text-changed', () => this._render());
+        this._search.clutter_text.connect('activate', () => {
+            const [first] = this._matches();
+            if (first)
+                this._onSelect(first);
+        });
+        this.actor = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, x_expand: true, y_expand: true});
+        this.actor.add_child(this._search);
+        this.actor.add_child(scroll);
+    }
+
+    update(chats, activeId) {
+        this._chats = chats;
+        this._activeId = activeId;
+        this._render();
+    }
+
+    /** Clears the search and puts the cursor in it. */
+    focusSearch() {
+        this._search.set_text('');
+        this._search.grab_key_focus();
+    }
+
+    _matches() {
+        const query = this._search.get_text().trim().toLowerCase();
+        // Blank chats are listed only while they hold unsent text.
+        return this._chats.filter(c => !c.empty || c.draft.trim()).sort((a, b) => b.updated - a.updated)
+            .filter(c => !query || chatTitle(c).toLowerCase().includes(query) ||
+                c.items.some(i => typeof i.text === 'string' && i.text.toLowerCase().includes(query)) ||
+                c.draft.toLowerCase().includes(query));
+    }
+
+    _render() {
+        this._box.destroy_all_children();
+        const shown = this._matches();
+        if (shown.length === 0) {
+            const searching = this._search.get_text().trim() !== '';
+            this._box.add_child(new St.Label({
+                text: searching ? 'No chat matches.' : 'No chats yet.', style_class: 'qa-empty',
+            }));
+            return;
+        }
+        for (const chat of shown)
+            this._box.add_child(this._row(chat, chat.id === this._activeId));
+    }
+
+    // Swaps the row's title for a text box; Enter keeps the new name, Escape or leaving cancels.
+    _startRename(chat, row, open) {
+        const entry = new St.Entry({text: chat.title ?? '', style_class: 'qa-rename', x_expand: true, can_focus: true});
+        open.hide();
+        row.insert_child_at_index(entry, 0);
+        entry.grab_key_focus();
+        entry.clutter_text.set_selection(0, -1);
+        let done = false;
+        const finish = save => {
+            if (done)
+                return;
+            done = true;
+            const title = entry.get_text().trim();
+            if (save && title)
+                this._onRename(chat, title);
+            else
+                this._render();
+        };
+        entry.clutter_text.connect('activate', () => finish(true));
+        entry.clutter_text.connect('key-focus-out', () => finish(false));
+        entry.clutter_text.connect('key-press-event', (_actor, event) => {
+            if (event.get_key_symbol() !== Clutter.KEY_Escape)
+                return Clutter.EVENT_PROPAGATE;
+            finish(false);
+            return Clutter.EVENT_STOP; // not the popup's own Escape
+        });
+    }
+
+    _row(chat, active) {
+        const row = new St.BoxLayout({style_class: 'qa-list-row', x_expand: true});
+        if (active)
+            row.add_style_pseudo_class('checked');
+
+        const content = new St.BoxLayout({style_class: 'qa-list-content', x_expand: true});
+        content.add_child(new St.Label({
+            text: '●',
+            style_class: chat.running ? 'qa-list-dot qa-list-running' : 'qa-list-dot',
+            y_align: Clutter.ActorAlign.CENTER,
+        }));
+        const title = new St.Label({
+            text: chatTitle(chat), x_expand: true, y_align: Clutter.ActorAlign.CENTER,
+        });
+        title.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        content.add_child(title);
+        content.add_child(new St.Label({
+            text: chat.running ? 'running' : relativeTime(chat.updated),
+            style_class: 'qa-list-time',
+            y_align: Clutter.ActorAlign.CENTER,
+        }));
+        const open = new St.Button({style_class: 'qa-list-open', child: content, x_expand: true, can_focus: true});
+        open.connect('clicked', () => this._onSelect(chat));
+        setTooltip(open, `${chatTitle(chat)}\n${chat.running ? 'Claude is still working on it. ' : ''}` +
+            `Folder: ${chat.cwd}\nLast active ${GLib.DateTime.new_from_unix_local(Math.floor(chat.updated / 1000))
+                .format('%c')}. Click to open it and continue the conversation.`);
+        row.add_child(open);
+
+        row.add_child(iconButton('document-edit-symbolic', 'Rename chat', () => this._startRename(chat, row, open),
+            'qa-row-button', 'Rename this chat'));
+
+        const remove = new St.Button({
+            style_class: 'qa-icon-button',
+            child: new St.Icon({icon_name: 'user-trash-symbolic', icon_size: 14}),
+            accessible_name: 'Delete chat',
+            can_focus: true,
+        });
+        remove.connect('clicked', () => this._onDelete(chat));
+        setTooltip(remove, 'Delete this chat from the list (it stops it if running). Claude Code keeps its own ' +
+            'copy of the session, which `claude --resume` can still open.');
+        row.add_child(remove);
+        return row;
+    }
+}
+
+function chatTitle(chat) {
+    if (chat.title)
+        return chat.title;
+    return chat.draft.trim() ? `Draft: ${chat.draft.trim().split('\n')[0].slice(0, 60)}` : 'Untitled chat';
+}
+
+function relativeTime(ms) {
+    const minutes = Math.floor((Date.now() - ms) / 60000);
+    if (minutes < 1)
+        return 'now';
+    if (minutes < 60)
+        return `${minutes}m`;
+    if (minutes < 24 * 60)
+        return `${Math.floor(minutes / 60)}h`;
+    if (minutes < 7 * 24 * 60)
+        return `${Math.floor(minutes / (24 * 60))}d`;
+    return GLib.DateTime.new_from_unix_local(Math.floor(ms / 1000)).format('%b %e').replace('  ', ' ');
+}

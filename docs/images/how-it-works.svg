@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 400" width="960" height="400" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', sans-serif">
+  <title>How Claude Quick Ask works</title>
+  <desc>Your message goes from the top-bar popup to the GNOME Shell extension, which runs the Claude Code CLI, which calls Claude. The reply streams back the same way.</desc>
+  <style>
+    .bg { fill: #ffffff; }
+    .box { fill: #f4f4f5; stroke: #d0d0d4; stroke-width: 1.5; }
+    .hl { fill: #fff3ec; stroke: #e6784a; stroke-width: 2; }
+    .title { fill: #1f1f23; font-size: 17px; font-weight: 700; }
+    .text { fill: #4a4a52; font-size: 13px; }
+    .mono { fill: #4a4a52; font-size: 12.5px; font-family: 'Ubuntu Mono', 'DejaVu Sans Mono', monospace; }
+    .step { fill: #e6784a; font-size: 12px; font-weight: 700; letter-spacing: .06em; }
+    .wire { stroke: #b8b8bf; stroke-width: 2; fill: none; }
+    .arrowhead { fill: #b8b8bf; }
+    .label { fill: #6a6a73; font-size: 12px; }
+    .note { fill: #6a6a73; font-size: 13px; }
+    .badge { fill: #e6784a; }
+    .badge-text { fill: #ffffff; font-size: 11.5px; font-weight: 700; }
+    .out { fill: #e6784a; }
+    .back { fill: #3584e4; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #1e1e22; }
+      .box { fill: #2b2b30; stroke: #45454c; }
+      .hl { fill: #3a2b25; stroke: #e6784a; }
+      .title { fill: #f2f2f4; }
+      .text, .mono { fill: #c4c4cb; }
+      .wire { stroke: #55555d; }
+      .arrowhead { fill: #55555d; }
+      .label, .note { fill: #9a9aa3; }
+      .back { fill: #62a0ea; }
+    }
+  </style>
+
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="arrowhead" d="M0 0 L10 5 L0 10 z"/>
+    </marker>
+  </defs>
+  <rect class="bg" width="960" height="400" rx="16"/>
+
+  <!-- 1. You -->
+  <rect class="box" x="24" y="56" width="200" height="200" rx="14"/>
+  <text class="step" x="44" y="84">1 · YOU</text>
+  <text class="title" x="44" y="110">Top-bar popup</text>
+  <text class="text" x="44" y="136">Click the icon or Super+Alt+C</text>
+  <text class="text" x="44" y="158">Type a message,</text>
+  <text class="text" x="44" y="178">/commands, @files,</text>
+  <text class="text" x="44" y="198">attach images</text>
+  <text class="text" x="44" y="232">Reply + token usage</text>
+
+  <!-- 2. Extension -->
+  <rect class="hl" x="264" y="56" width="200" height="200" rx="14"/>
+  <text class="step" x="284" y="84">2 · EXTENSION</text>
+  <text class="title" x="284" y="110">Claude Quick Ask</text>
+  <text class="text" x="284" y="136">GNOME Shell extension</text>
+  <text class="text" x="284" y="158">Chats and history</text>
+  <text class="text" x="284" y="178">Commands and files</text>
+  <text class="text" x="284" y="198">Renders the reply</text>
+  <text class="text" x="284" y="232">One process per chat</text>
+
+  <!-- 3. Claude Code -->
+  <rect class="box" x="504" y="56" width="200" height="200" rx="14"/>
+  <text class="step" x="524" y="84">3 · HARNESS</text>
+  <text class="title" x="524" y="110">Claude Code CLI</text>
+  <text class="mono" x="524" y="136">claude -p --resume …</text>
+  <text class="text" x="524" y="158">Tools: files, git, bash</text>
+  <text class="text" x="524" y="178">MCP servers, skills</text>
+  <text class="text" x="524" y="198">Auto-compacts context</text>
+  <rect class="badge" x="524" y="216" width="160" height="24" rx="12"/>
+  <text class="badge-text" x="604" y="232" text-anchor="middle">Quick mode: tools off</text>
+
+  <!-- 4. Claude -->
+  <rect class="box" x="744" y="56" width="192" height="200" rx="14"/>
+  <text class="step" x="764" y="84">4 · MODEL</text>
+  <text class="title" x="764" y="110">Claude</text>
+  <text class="text" x="764" y="136">Opus, Sonnet, Haiku,</text>
+  <text class="text" x="764" y="158">Fable</text>
+  <text class="text" x="764" y="178">Anthropic API</text>
+  <text class="text" x="764" y="232">via your Claude login</text>
+
+  <!-- Wires: message goes right along the top, reply comes back along the bottom. -->
+  <line class="wire" x1="224" y1="120" x2="262" y2="120" marker-end="url(#arrow)"/>
+  <line class="wire" x1="464" y1="120" x2="502" y2="120" marker-end="url(#arrow)"/>
+  <line class="wire" x1="704" y1="120" x2="742" y2="120" marker-end="url(#arrow)"/>
+  <line class="wire" x1="744" y1="200" x2="706" y2="200" marker-end="url(#arrow)"/>
+  <line class="wire" x1="504" y1="200" x2="466" y2="200" marker-end="url(#arrow)"/>
+  <line class="wire" x1="264" y1="200" x2="226" y2="200" marker-end="url(#arrow)"/>
+  <text class="label" x="484" y="290" text-anchor="middle">message → (stream-json on stdin)</text>
+  <text class="label" x="484" y="310" text-anchor="middle">← reply streams back, then token usage</text>
+
+  <!-- Moving dots: each hop is its own path so the dot jumps the boxes. -->
+  <g>
+    <circle class="out" r="6" opacity="0">
+      <animateMotion dur="6s" repeatCount="indefinite" path="M224 120 H264" keyPoints="0;1;1" keyTimes="0;0.1;1" calcMode="linear"/>
+      <animate attributeName="opacity" dur="6s" repeatCount="indefinite" values="1;1;0;0" keyTimes="0;0.1;0.11;1"/>
+    </circle>
+    <circle class="out" r="6" opacity="0">
+      <animateMotion dur="6s" repeatCount="indefinite" path="M464 120 H504" keyPoints="0;0;1;1" keyTimes="0;0.15;0.25;1" calcMode="linear"/>
+      <animate attributeName="opacity" dur="6s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.149;0.15;0.25;0.26;1"/>
+    </circle>
+    <circle class="out" r="6" opacity="0">
+      <animateMotion dur="6s" repeatCount="indefinite" path="M704 120 H744" keyPoints="0;0;1;1" keyTimes="0;0.3;0.4;1" calcMode="linear"/>
+      <animate attributeName="opacity" dur="6s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.299;0.3;0.4;0.41;1"/>
+    </circle>
+    <circle class="back" r="6" opacity="0">
+      <animateMotion dur="6s" repeatCount="indefinite" path="M744 200 H704" keyPoints="0;0;1;1" keyTimes="0;0.5;0.6;1" calcMode="linear"/>
+      <animate attributeName="opacity" dur="6s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.499;0.5;0.6;0.61;1"/>
+    </circle>
+    <circle class="back" r="6" opacity="0">
+      <animateMotion dur="6s" repeatCount="indefinite" path="M504 200 H464" keyPoints="0;0;1;1" keyTimes="0;0.65;0.75;1" calcMode="linear"/>
+      <animate attributeName="opacity" dur="6s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.649;0.65;0.75;0.76;1"/>
+    </circle>
+    <circle class="back" r="6" opacity="0">
+      <animateMotion dur="6s" repeatCount="indefinite" path="M264 200 H224" keyPoints="0;0;1;1" keyTimes="0;0.8;0.9;1" calcMode="linear"/>
+      <animate attributeName="opacity" dur="6s" repeatCount="indefinite" values="0;0;1;1;0;0" keyTimes="0;0.799;0.8;0.9;0.91;1"/>
+    </circle>
+  </g>
+
+  <text class="note" x="480" y="356" text-anchor="middle">Uses your Claude Code sign-in and plan limits: no API key. Quick mode skips step 3's tools for ~4k instead of ~64k input tokens.</text>
+</svg>

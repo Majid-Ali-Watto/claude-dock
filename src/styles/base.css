@@ -1,0 +1,220 @@
+/* Shared by stylesheet-dark.css and stylesheet-light.css; GNOME Shell loads
+   the one matching the current style. Layout follows the Claude Code panel
+   in VS Code. Neutral backgrounds use translucent grey so they work in both
+   styles; the system accent colour is used for focus and the send button. */
+
+.qa-item { padding: 0; }
+.qa-item:hover, .qa-item:active { background-color: transparent; }
+
+.qa-box {
+  width: 36em;
+  spacing: 10px;
+  padding: 4px 8px;
+}
+
+.qa-header { spacing: 4px; }
+.qa-title { font-weight: bold; font-size: 1.05em; max-width: 26em; }
+
+.qa-scroll { max-height: 30em; }
+.qa-transcript { spacing: 12px; padding-right: 6px; }
+
+.qa-empty {
+  padding: 24px 12px;
+  text-align: center;
+  opacity: 0.6;
+}
+
+.qa-user {
+  padding: 8px 12px;
+  border-radius: 10px;
+  background-color: rgba(127, 127, 127, 0.16);
+  border: 1px solid rgba(127, 127, 127, 0.25);
+}
+
+.qa-assistant { spacing: 8px; }
+.qa-code-block {
+  border-radius: 6px;
+  background-color: rgba(127, 127, 127, 0.14);
+}
+.qa-code {
+  font-family: monospace;
+  font-size: 0.9em;
+  padding: 8px 4px 8px 10px;
+}
+.qa-code-block .qa-copy { margin: 2px; }
+
+/* Claude asking to use a tool */
+.qa-permission {
+  spacing: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(217, 119, 87, 0.6);
+  background-color: rgba(217, 119, 87, 0.1);
+}
+.qa-permission-title { font-weight: bold; }
+.qa-permission-detail {
+  font-family: monospace;
+  font-size: 0.9em;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background-color: rgba(127, 127, 127, 0.16);
+}
+.qa-permission-buttons { spacing: 6px; }
+
+.qa-tool { spacing: 8px; font-size: 0.9em; }
+.qa-tool-dot { font-size: 0.75em; color: rgba(127, 127, 127, 0.9); }
+.qa-tool-dot.qa-tool-done { color: #4caf7a; }
+.qa-tool-dot.qa-tool-error { color: #e5534b; }
+.qa-tool-name { font-weight: bold; }
+.qa-tool-detail { font-family: monospace; opacity: 0.65; }
+
+.qa-status { color: #d97757; font-size: 0.9em; }
+
+.qa-notice { font-size: 0.9em; }
+.qa-notice-info { opacity: 0.7; }
+.qa-notice-error { color: #e5534b; }
+
+.qa-icon-button {
+  padding: 6px;
+  border-radius: 8px;
+}
+.qa-icon-button:hover, .qa-icon-button:focus { background-color: rgba(127, 127, 127, 0.2); }
+.qa-copy { padding: 4px; opacity: 0.6; }
+.qa-copy:hover { opacity: 1; }
+
+/* Colours of the box itself come from stylesheet-dark.css / -light.css,
+   which match the Shell theme's own text fields. */
+.qa-input {
+  spacing: 4px;
+  padding: 8px 8px 6px 8px;
+  border-radius: 14px;
+  transition-duration: 150ms;
+}
+.qa-entry-scroll { max-height: 9em; }
+.qa-entry {
+  border: none;
+  box-shadow: none;
+  background-color: transparent;
+  padding: 4px 4px 6px 4px;
+  min-height: 2.6em;
+}
+.qa-entry:focus, .qa-entry:hover {
+  border: none;
+  box-shadow: none !important; /* the theme's focus ring is drawn on the whole box instead */
+  background-color: transparent;
+}
+
+.qa-toolbar { spacing: 6px; }
+.qa-toolbar .qa-icon-button { padding: 5px; }
+.qa-chip {
+  padding: 3px 10px;
+  border-radius: 99px;
+  font-size: 0.85em;
+  background-color: rgba(127, 127, 127, 0.16);
+}
+.qa-chip:hover, .qa-chip:focus { background-color: rgba(127, 127, 127, 0.3); }
+.qa-folder { font-size: 0.8em; opacity: 0.55; max-width: 14em; }
+.qa-folder-button { padding: 2px 6px; border-radius: 8px; }
+.qa-folder-button:hover, .qa-folder-button:focus { background-color: rgba(127, 127, 127, 0.2); }
+.qa-chip.qa-allow { background-color: -st-accent-color; color: -st-accent-fg-color; }
+.qa-chip.qa-allow:hover, .qa-chip.qa-allow:focus { background-color: st-darken(-st-accent-color, 8%); }
+.qa-quick:checked { background-color: -st-accent-color; color: -st-accent-fg-color; }
+.qa-quick:checked:hover, .qa-quick:checked:focus { background-color: st-darken(-st-accent-color, 8%); }
+.qa-context { font-size: 0.8em; opacity: 0.55; padding: 0 2px; }
+.qa-context.qa-context-high { opacity: 1; color: #e5a50a; font-weight: bold; }
+
+.qa-turn-footer { spacing: 8px; }
+.qa-usage { font-size: 0.8em; opacity: 0.55; }
+.qa-send {
+  padding: 6px;
+  border-radius: 99px;
+  background-color: -st-accent-color;
+  color: -st-accent-fg-color;
+}
+.qa-send:hover, .qa-send:focus { background-color: st-darken(-st-accent-color, 8%); }
+.qa-send:running { background-color: rgba(127, 127, 127, 0.3); }
+
+/* Header chat picker and chat list */
+.qa-title-button { padding: 4px 8px; border-radius: 8px; }
+.qa-title-button:hover, .qa-title-button:focus { background-color: rgba(127, 127, 127, 0.2); }
+.qa-title-box { spacing: 6px; }
+
+.qa-body { min-height: 8em; }
+.qa-list { spacing: 2px; padding-right: 6px; }
+.qa-list-row { spacing: 2px; border-radius: 8px; }
+.qa-list-row:checked { background-color: rgba(127, 127, 127, 0.16); }
+.qa-list-open { padding: 6px 8px; border-radius: 8px; }
+.qa-list-open:hover, .qa-list-open:focus { background-color: rgba(127, 127, 127, 0.2); }
+.qa-list-content { spacing: 8px; }
+.qa-list-dot { font-size: 0.7em; color: transparent; }
+.qa-list-dot.qa-list-running { color: #d97757; }
+.qa-list-time { font-size: 0.85em; opacity: 0.6; }
+.qa-list-path { font-family: monospace; font-size: 0.9em; }
+.qa-search, .qa-rename {
+  padding: 4px 8px;
+  border-radius: 8px;
+  background-color: rgba(127, 127, 127, 0.16);
+  border: 1px solid rgba(127, 127, 127, 0.25);
+}
+.qa-search:focus, .qa-rename:focus { border-color: -st-accent-color; }
+.qa-search { margin-bottom: 6px; }
+
+.qa-busy { color: #d97757; }
+
+/* Plan usage strip */
+.qa-plan {
+  spacing: 4px;
+  padding: 6px 10px 8px 10px;
+  border-radius: 10px;
+  background-color: rgba(127, 127, 127, 0.1);
+}
+.qa-plan-header { spacing: 6px; }
+.qa-plan-title { font-size: 0.8em; font-weight: bold; opacity: 0.75; }
+.qa-plan-status { font-size: 0.75em; opacity: 0.55; }
+.qa-plan-refresh { padding: 3px; }
+.qa-plan-rows { spacing: 3px; }
+.qa-plan-row { spacing: 8px; font-size: 0.82em; }
+.qa-plan-label { min-width: 6.5em; }
+.qa-plan-percent { min-width: 2.8em; font-weight: bold; }
+.qa-plan-reset { opacity: 0.6; }
+.qa-bar { width: 96px; height: 6px; color: -st-accent-color; }
+.qa-bar-warn { color: #e5a50a; }
+.qa-bar-full { color: #e01b24; }
+.qa-plan-percent.qa-bar-warn, .qa-plan-percent.qa-bar-full { font-weight: bold; }
+
+/* Attachments */
+.qa-chips { spacing: 6px; }
+.qa-chips-scroll { padding-bottom: 2px; }
+.qa-user-content { spacing: 6px; }
+.qa-attachment {
+  spacing: 4px;
+  padding: 2px 4px 2px 8px;
+  border-radius: 6px;
+  font-size: 0.85em;
+  background-color: rgba(127, 127, 127, 0.2);
+}
+.qa-attachment-name { max-width: 12em; }
+.qa-attachment-remove { padding: 3px; border-radius: 99px; }
+.qa-attachment-remove:hover, .qa-attachment-remove:focus { background-color: rgba(127, 127, 127, 0.3); }
+
+/* "/" and "@" suggestions */
+.qa-suggestions-scroll {
+  max-height: 16em;
+  border-radius: 10px;
+  border: 1px solid rgba(127, 127, 127, 0.35);
+  background-color: rgba(127, 127, 127, 0.08);
+}
+.qa-suggestions { padding: 4px; spacing: 1px; }
+.qa-suggestion { padding: 5px 8px; border-radius: 6px; }
+.qa-suggestion:hover, .qa-suggestion:selected { background-color: rgba(127, 127, 127, 0.22); }
+.qa-suggestion-content { spacing: 12px; }
+.qa-suggestion-label { font-family: monospace; font-size: 0.9em; max-width: 22em; }
+.qa-suggestion-detail { font-size: 0.85em; opacity: 0.6; }
+
+/* Tooltips (widgets.js setTooltip). Colours are per style. */
+.qa-tooltip {
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 0.9em;
+  text-align: left;
+}

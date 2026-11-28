@@ -6,9 +6,14 @@
       <default><![CDATA[['<Super><Alt>c']]]></default>
       <summary>Shortcut that opens the Quick Ask popup</summary>
     </key>
+    <key name="ask-selection-shortcut" type="as">
+      <default><![CDATA[['<Super><Alt>x']]]></default>
+      <summary>Shortcut that asks Claude about the selected text</summary>
+      <description>Opens a new chat with the text selected in the focused app (or, if nothing is selected, the clipboard) attached.</description>
+    </key>
     <key name="model" type="s">
       <default>''</default>
-      <summary>Claude model ID</summary>
+      <summary>Default Claude model ID for new chats</summary>
       <description>Empty uses Claude Code's own default (the same as the terminal and VS Code).</description>
     </key>
     <key name="effort" type="s">
@@ -21,7 +26,7 @@
         <choice value="max"/>
       </choices>
       <default>''</default>
-      <summary>Effort level</summary>
+      <summary>Default effort level for new chats</summary>
       <description>Empty uses Claude Code's own default for the chosen model.</description>
     </key>
     <key name="permission-mode" type="s">
@@ -31,9 +36,14 @@
         <choice value="manual"/>
         <choice value="plan"/>
       </choices>
-      <default>'auto'</default>
-      <summary>Claude Code permission mode</summary>
-      <description>The popup cannot answer permission prompts, so actions that would prompt are denied.</description>
+      <default>'manual'</default>
+      <summary>Default permission mode for new chats</summary>
+      <description>What Claude may do without asking. Anything else is shown in the chat with Allow and Deny buttons (not in quick mode, which has no tools).</description>
+    </key>
+    <key name="quick-mode" type="b">
+      <default>false</default>
+      <summary>Quick questions</summary>
+      <description>Send messages without Claude Code's tools, MCP servers and skills: much smaller requests, but Claude can't read files or run commands.</description>
     </key>
     <key name="working-directory" type="s">
       <default>''</default>
