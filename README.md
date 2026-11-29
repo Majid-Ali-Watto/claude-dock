@@ -138,3 +138,7 @@ docs/images/            README screenshots, demo GIF, diagram
 ```
 
 `CLAUDE.md` has the architecture notes and the non-obvious rules.
+
+## License
+
+[MIT](LICENSE). The Claude logo seen in the screenshots is Anthropic's artwork, not part of this project and not covered by this license; "Claude" and "Claude Code" are Anthropic's names, and this project is not affiliated with or endorsed by Anthropic.
