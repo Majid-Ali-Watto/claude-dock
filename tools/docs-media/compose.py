@@ -32,7 +32,7 @@ STEPS = {
     '11-chats': ('Several chats can run at once: click the title to switch or resume', 3200),
     '12-approval': ('When Claude needs permission, you decide: Allow or Deny, right in the chat', 3600),
     '13-folders': ('Click the folder in the header to switch the folder Claude works in', 3200),
-    '14-review': ('A review is a chat in a repository: branches, Fetch, Pull and Review', 0),  # not in the GIF
+    '14-review': ('A review is a chat in a repository: Source → Target, Fetch and Review; no pull request needed', 0),  # not in the GIF
     '15-new': ('+ starts a chat: here, in another folder, or to review a repository', 0),  # not in the GIF
     '16-mcp': ('MCP servers: add, sign in to and remove them, with a status dot for each', 2600),
     '17-plugins': ('Plugins: search the marketplaces and install with one click', 2600),
@@ -124,7 +124,7 @@ def main():
     draw = ImageDraw.Draw(image)
     cx = ix - crop_left + iw / 2
     ring(draw, (ix - crop_left, iy, iw, ih))
-    label = 'Claude Quick Ask: click here, or press Super+Alt+C'
+    label = 'Claude Dock: click here, or press Super+Alt+C'
     f = font(20, bold=True)
     tw = draw.textlength(label, font=f)
     tx, ty = max(10, cx - tw - 40), 100

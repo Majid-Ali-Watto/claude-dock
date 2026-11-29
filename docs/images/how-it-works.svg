@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 470" width="960" height="470" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', sans-serif">
-  <title>How Claude Quick Ask works</title>
+  <title>How Claude Dock works</title>
   <desc>Your message goes from the top-bar popup to the GNOME Shell extension, which runs the Claude Code CLI, which calls Claude. The reply streams back the same way. Chats are Claude Code sessions stored in ~/.claude/projects, shared with the terminal and VS Code.</desc>
   <style>
     .bg { fill: #ffffff; }
@@ -50,7 +50,7 @@
   <!-- 2. Extension -->
   <rect class="hl" x="264" y="56" width="200" height="200" rx="14"/>
   <text class="step" x="284" y="84">2 · EXTENSION</text>
-  <text class="title" x="284" y="110">Claude Quick Ask</text>
+  <text class="title" x="284" y="110">Claude Dock</text>
   <text class="text" x="284" y="136">GNOME Shell extension</text>
   <text class="text" x="284" y="158">Chats and history</text>
   <text class="text" x="284" y="178">Commands and files</text>
