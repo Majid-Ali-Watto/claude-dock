@@ -13,7 +13,8 @@ src/
   metadata.json, schemas/ extension info and GSettings schema
   stylesheet-dark.css     Shell loads the one matching the system style;
   stylesheet-light.css      both @import styles/base.css
-  icons/                  panel icon (*-symbolic.svg is recoloured by the Shell)
+  icons/                  panel, send and stop icons (*-symbolic.svg is recoloured by the Shell;
+                          use filled shapes only, since the Shell forces fill and ignores strokes)
   helpers/filePicker.js   GTK file chooser, run as a subprocess
   lib/
     choices.js            models, efforts, permission modes (used by prefs too)

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Send: an up arrow with a long shaft. Filled shapes only, so the Shell can recolour it. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <path fill="#2e3436" d="M7.2 3.2h1.6v10.3H7.2z"/>
+  <path fill="#2e3436" d="M8.566 4.166L7.434 3.034 3.034 7.434l1.132 1.132z"/>
+  <path fill="#2e3436" d="M7.434 4.166l1.132-1.132 4.4 4.4-1.132 1.132z"/>
+</svg>

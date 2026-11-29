@@ -125,14 +125,21 @@
 
 .qa-turn-footer { spacing: 8px; }
 .qa-usage { font-size: 0.8em; opacity: 0.55; }
-.qa-send {
-  padding: 6px;
-  border-radius: 99px;
+/* Send: a rounded square with an up arrow, like the Claude Code panel's. Accent
+   when there is something to send, faded when not, and a stop button with a
+   pulsing icon while Claude works (the pulse is in indicator.js). */
+.qa-toolbar .qa-send {
+  padding: 4px;
+  border-radius: 6px;
   background-color: -st-accent-color;
   color: -st-accent-fg-color;
 }
 .qa-send:hover, .qa-send:focus { background-color: st-darken(-st-accent-color, 8%); }
-.qa-send:running { background-color: rgba(127, 127, 127, 0.3); }
+.qa-send:active { background-color: st-darken(-st-accent-color, 18%); }
+.qa-send:running, .qa-send:running:hover, .qa-send:running:focus {
+  background-color: -st-accent-color;
+  color: -st-accent-fg-color;
+}
 
 /* Header chat picker and chat list */
 .qa-title-button { padding: 4px 8px; border-radius: 8px; }

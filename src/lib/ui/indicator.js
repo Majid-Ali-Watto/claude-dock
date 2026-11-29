@@ -76,10 +76,13 @@ class QuickAskIndicator extends PanelMenu.Button {
         this._recalling = false; // the box's text is being set by Up/Down
         this._source = null; // notification source, created when first needed
         this._screenshotting = false;
+        this._sendPulsing = false;
         this._body_name = 'chat'; // what the body shows: 'chat', 'chats' or 'folders'
 
         // A "-symbolic" SVG is recoloured to match the panel, like theme icons.
-        this._fallbackIcon = Gio.icon_new_for_string(GLib.build_filenamev([path, 'icons', 'claude-quick-ask-symbolic.svg']));
+        const iconFile = name => Gio.icon_new_for_string(GLib.build_filenamev([path, 'icons', name]));
+        this._fallbackIcon = iconFile('claude-quick-ask-symbolic.svg');
+        this._sendIcons = {send: iconFile('send-symbolic.svg'), stop: iconFile('stop-symbolic.svg')};
         this._icon = new St.Icon({
             gicon: this._fallbackIcon,
             style_class: 'system-status-icon',
@@ -219,6 +222,7 @@ class QuickAskIndicator extends PanelMenu.Button {
         });
         // The cursor has not always moved yet when text-changed fires.
         text.connect('text-changed', () => {
+            this._updateSend();
             if (!this._recalling)
                 this._recall.reset();
             if (!this._suggestIdleId) {
@@ -302,7 +306,10 @@ class QuickAskIndicator extends PanelMenu.Button {
                 this._ask();
         }, 'qa-send', () => this._active.running
             ? 'Stop Claude. The reply so far is kept.'
-            : 'Send (Enter). Shift+Enter starts a new line.');
+            : this._canSend()
+                ? 'Send (Enter). Shift+Enter starts a new line.'
+                : 'Type a message or attach something to send it (Enter). Shift+Enter starts a new line.');
+        this._sendButton.child.icon_size = 18;
         toolbar.add_child(this._sendButton);
         inputBox.add_child(toolbar);
         box.add_child(inputBox);
@@ -915,8 +922,40 @@ class QuickAskIndicator extends PanelMenu.Button {
         this._entry.grab_key_focus();
     }
 
+    // Something to send: text or an attachment.
+    _canSend() {
+        return this._entry.get_text().trim() !== '' || this._attachments.length > 0;
+    }
+
+    // The send button: dimmed with nothing to send, accent when ready, and a
+    // pulsing stop button while Claude works.
+    _updateSend() {
+        const running = this._active.running;
+        const button = this._sendButton;
+        button.child.gicon = running ? this._sendIcons.stop : this._sendIcons.send;
+        button.accessible_name = running ? 'Stop' : 'Send';
+        if (running)
+            button.add_style_pseudo_class('running');
+        else
+            button.remove_style_pseudo_class('running');
+        // Faded with nothing to send (St's CSS has no opacity, so it is set here).
+        button.opacity = running || this._canSend() ? 255 : 102;
+        if (running && !this._sendPulsing) {
+            this._sendPulsing = true;
+            button.child.ease({
+                opacity: 120, duration: 900, mode: Clutter.AnimationMode.EASE_IN_OUT_SINE,
+                repeatCount: -1, autoReverse: true,
+            });
+        } else if (!running && this._sendPulsing) {
+            this._sendPulsing = false;
+            button.child.remove_all_transitions();
+            button.child.opacity = 255;
+        }
+    }
+
     _setAttachments(attachments) {
         this._attachments = attachments;
+        this._updateSend();
         this._chips.set(attachments.map(a => attachmentChip(a, () => {
             this._setAttachments(this._attachments.filter(x => x !== a));
             this._entry.grab_key_focus();
@@ -977,12 +1016,7 @@ class QuickAskIndicator extends PanelMenu.Button {
         if (this._showingList)
             this._list.update(this._chats, chat.id);
 
-        this._sendButton.child.icon_name = chat.running ? 'media-playback-stop-symbolic' : 'go-up-symbolic';
-        this._sendButton.accessible_name = chat.running ? 'Stop' : 'Send';
-        if (chat.running)
-            this._sendButton.add_style_pseudo_class('running');
-        else
-            this._sendButton.remove_style_pseudo_class('running');
+        this._updateSend();
 
         this._updateIcon();
 
