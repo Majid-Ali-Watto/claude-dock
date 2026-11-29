@@ -3,13 +3,12 @@
 // panel in VS Code.
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
-import Meta from 'gi://Meta';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 
 import {formatTurnUsage} from './format.js';
 import {highlightMentions, parseMarkdown} from './markdown.js';
-import {ChipRow, attachmentChip, chipButton, setTooltip, wrappedLabel} from './widgets.js';
+import {ChipRow, attachmentChip, chipButton, laterAdd, laterRemove, setTooltip, wrappedLabel} from './widgets.js';
 
 const TOOL_STATES = {
     running: 'Grey dot: still running.',
@@ -38,7 +37,7 @@ export class ChatView {
         this._laterId = 0;
         this.actor.connect('destroy', () => {
             if (this._laterId)
-                global.compositor.get_laters().remove(this._laterId);
+                laterRemove(this._laterId);
             this._laterId = 0;
         });
 
@@ -143,7 +142,7 @@ export class ChatView {
         }
         this._text.raw += chunk;
         this._dirty.add(this._text);
-        this._laterId ||= global.compositor.get_laters().add(Meta.LaterType.BEFORE_REDRAW, () => {
+        this._laterId ||= laterAdd(() => {
             this._laterId = 0;
             for (const text of this._dirty)
                 this._renderText(text);
@@ -268,14 +267,20 @@ export class ChatView {
         const box = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style_class: 'qa-card qa-card-attention', x_expand: true});
         box.add_child(wrappedLabel(text, 'qa-card-title'));
         const buttons = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style_class: 'qa-actions'});
-        for (const {label, tooltip, run} of actions) {
+        // Short labels sit side by side, three to a row; long ones, one to a row.
+        const perRow = actions.every(a => a.label.length <= 22) ? 3 : 1;
+        let row = null;
+        actions.forEach(({label, tooltip, run}, index) => {
             const button = chipButton(label, () => {
                 Promise.resolve().then(run).catch(e => this.addNotice(`${label} failed: ${e.message}`, 'error'));
             }, tooltip);
             button.label = label;
-            button.x_align = Clutter.ActorAlign.START;
-            buttons.add_child(button);
-        }
+            if (index % perRow === 0) {
+                row = new St.BoxLayout({style_class: 'qa-actions-row'});
+                buttons.add_child(row);
+            }
+            row.add_child(button);
+        });
         box.add_child(buttons);
         this._add(box);
         this._text = null;

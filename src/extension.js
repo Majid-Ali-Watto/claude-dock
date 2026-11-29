@@ -67,10 +67,10 @@ export default class ClaudeQuickAskExtension extends Extension {
             this._start();
             if (previous)
                 runQuietly(['rm', '-rf', previous]);
-            Main.notify('Claude Quick Ask', 'Reloaded the extension\'s code.');
+            Main.notify('Claude Dock', 'Reloaded the extension\'s code.');
         } catch (e) {
-            console.error(`Claude Quick Ask: reload failed: ${e.message}\n${e.stack}`);
-            Main.notifyError('Claude Quick Ask', `Could not reload: ${e.message}`);
+            console.error(`Claude Dock: reload failed: ${e.message}\n${e.stack}`);
+            Main.notifyError('Claude Dock', `Could not reload: ${e.message}`);
         } finally {
             this._reloading = false;
         }

@@ -67,9 +67,21 @@ export function transcriptTitle(text) {
 export function itemsFromTranscript(text) {
     const items = [];
     const tools = new Map(); // tool_use id → its item, to learn how it ended
+    // Token use of the turn so far, by API message (a message appears once per streamed block; the last one is complete).
+    let turnUsage = new Map();
     const endTurn = () => {
-        if (items.length > 0 && items.at(-1).kind !== 'end')
-            items.push({kind: 'end'});
+        if (items.length === 0 || items.at(-1).kind === 'end')
+            return;
+        let inputTokens = 0;
+        let cachedTokens = 0;
+        let outputTokens = 0;
+        for (const u of turnUsage.values()) {
+            inputTokens += (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
+            cachedTokens += u.cache_read_input_tokens ?? 0;
+            outputTokens += u.output_tokens ?? 0;
+        }
+        items.push(inputTokens > 0 ? {kind: 'end', usage: {inputTokens, cachedTokens, outputTokens, quick: false}} : {kind: 'end'});
+        turnUsage = new Map();
     };
     for (const entry of lines(text)) {
         if (entry.isSidechain || entry.isMeta || !entry.message)
@@ -92,6 +104,8 @@ export function itemsFromTranscript(text) {
                 items.push({kind: 'user', text: prompt, attachments: images});
             }
         } else if (entry.type === 'assistant') {
+            if (entry.message.usage && entry.message.id)
+                turnUsage.set(entry.message.id, entry.message.usage);
             for (const block of blocks) {
                 if (block.type === 'text' && block.text.trim()) {
                     if (items.at(-1)?.kind === 'text')

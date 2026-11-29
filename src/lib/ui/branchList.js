@@ -1,6 +1,6 @@
 // The list of branches shown in place of the conversation in the review
-// window: the branch to check out, or the one a review compares with. A
-// search box filters it (repositories can have hundreds).
+// window: the Source (the branch with the changes) or the Target (the one they
+// go into). A search box filters it (repositories can have hundreds).
 import Clutter from 'gi://Clutter';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
@@ -12,7 +12,7 @@ export class BranchList {
     constructor({onPick}) {
         this._onPick = onPick;
         this._items = [];
-        this._purpose = 'branch';
+        this._purpose = 'source';
         this._selected = null;
         this._box = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style_class: 'qa-list', x_expand: true});
         const scroll = new St.ScrollView({
@@ -31,18 +31,23 @@ export class BranchList {
             if (first)
                 this._onPick(first, this._purpose);
         });
+        this._title = new St.Label({style_class: 'qa-manage-heading'});
         this.actor = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, x_expand: true, y_expand: true});
+        this.actor.add_child(this._title);
         this.actor.add_child(this._search);
         this.actor.add_child(scroll);
     }
 
     /**
      * `items` are {label, detail, value}; `selected` is the label that is in use.
-     * `purpose` is 'branch' (check one out) or 'base' (compare reviews with it).
+     * `purpose` is 'source' (the branch to review) or 'target' (the one it goes into).
      */
     update(items, purpose, selected) {
         this._items = items;
         this._purpose = purpose;
+        this._title.text = purpose === 'source'
+            ? 'Source: the branch with the changes to review'
+            : 'Target: the branch the changes go into';
         this._selected = selected;
         this._render();
     }
@@ -79,10 +84,10 @@ export class BranchList {
             content.add_child(new St.Label({text: item.detail, style_class: 'qa-list-time', y_align: Clutter.ActorAlign.CENTER}));
             const button = new St.Button({style_class: 'qa-list-open', child: content, x_expand: true, can_focus: true});
             button.connect('clicked', () => this._onPick(item, this._purpose));
-            setTooltip(button, this._purpose === 'base'
-                ? `Compare reviews with ${item.label}.`
-                : `${item.label}${item.detail ? `\n${item.detail}` : ''}\nCheck this branch out in the repository` +
-                  `${item.remote ? ' (a local branch that follows it is created)' : ''}, so the review reads its code. ` +
+            setTooltip(button, this._purpose === 'target'
+                ? `Review the changes going into ${item.label}.`
+                : `${item.label}${item.detail ? `\n${item.detail}` : ''}\nReview this branch. Pressing Review checks it out` +
+                  `${item.remote ? ' (a local branch that follows it is created)' : ''} after updating it from origin. ` +
                   'Git refuses if you have uncommitted changes to tracked files.');
             row.add_child(button);
             this._box.add_child(row);

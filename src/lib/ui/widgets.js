@@ -1,10 +1,29 @@
 // Small widgets shared by the popup's views.
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+
+/**
+ * Runs `callback` before the next redraw (`laterAdd`), like Meta's "laters". GNOME Shell 46 moved them
+ * to the compositor (`global.compositor.get_laters()`); 45 has Meta.later_add. Returns an id for `laterRemove`.
+ */
+export function laterAdd(callback) {
+    const laters = global.compositor.get_laters?.();
+    return laters ? laters.add(Meta.LaterType.BEFORE_REDRAW, callback)
+        : Meta.later_add(Meta.LaterType.BEFORE_REDRAW, callback);
+}
+
+export function laterRemove(id) {
+    const laters = global.compositor.get_laters?.();
+    if (laters)
+        laters.remove(id);
+    else
+        Meta.later_remove(id);
+}
 
 const TOOLTIP_DELAY_MS = 500;
 const TOOLTIP_MAX_WIDTH = 320; // px; longer text wraps

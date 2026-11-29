@@ -6,8 +6,8 @@ export function recentPrompts(chats, limit = 100) {
     const seen = new Set();
     const prompts = [];
     for (const chat of [...chats].sort((a, b) => b.updated - a.updated)) {
-        for (const item of [...chat.items].reverse()) {
-            const text = item.kind === 'user' ? item.text?.trim() : '';
+        for (const prompt of [...chat.prompts].reverse()) {
+            const text = prompt.trim();
             if (!text || seen.has(text))
                 continue;
             seen.add(text);

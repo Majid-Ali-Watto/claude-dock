@@ -1,4 +1,4 @@
-import {branchChoices, parseBranches, parseStatus, reviewPrompt} from '../src/lib/git.js';
+import {branchChoices, parseBranches, parseStatus, reviewPrompt, sourceChoices} from '../src/lib/git.js';
 import {equal, ok} from './assert.js';
 
 const TAB = '\t';
@@ -34,6 +34,23 @@ export function parsesStatus() {
     equal(status.changes, 1, 'tracked changes');
     equal(status.untracked, 1, 'untracked files');
     equal(parseStatus('# branch.head (detached)\n').branch, null, 'detached');
+}
+
+export function reviewWithoutAPullRequestReportsInTheChat() {
+    const prompt = reviewPrompt('MAR-10', 'release/15', null, {kind: 'command', name: 'review-pr'}, {noPr: true});
+    ok(prompt.includes('There is no pull request yet') && prompt.includes('post nothing'), 'nothing is posted');
+    ok(prompt.includes('git diff release/15...MAR-10') && prompt.includes('git log release/15..MAR-10'), 'the range');
+    ok(prompt.includes('numbered list') && prompt.includes('file:line') && prompt.includes('how to fix it'), 'fixable findings');
+    ok(!prompt.startsWith('/review-pr') && !prompt.includes('gh pr review'), 'the PR reviewer and gh are not used');
+    ok(prompt.includes('Do not change files'), 'read only until asked');
+}
+
+export function sourceListOffersEveryBranchOnOrigin() {
+    const branches = parseBranches('refs/heads/main\tmain\t*\torigin/main\t\t2 days ago\tx\n' +
+        'refs/remotes/origin/main\torigin/main\t\t\t\t2 days ago\tx');
+    const choices = sourceChoices(branches, ['main', 'zeta', 'alpha']);
+    equal(choices.map(c => c.label), ['main', 'origin/alpha', 'origin/zeta'], 'local first, then the rest of origin by name');
+    equal(choices[1].remote, 'origin', 'picking one downloads it');
 }
 
 export function reviewPromptNamesTheRange() {

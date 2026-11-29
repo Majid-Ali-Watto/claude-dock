@@ -78,7 +78,7 @@ export default class ClaudeQuickAskPreferences extends ExtensionPreferences {
         const shell = new Gio.Settings({schema_id: 'org.gnome.shell'});
         const group = new Adw.PreferencesGroup({
             title: 'Extension',
-            description: 'Turn Claude Quick Ask off and on, or load its code again after editing it.',
+            description: 'Turn Claude Dock off and on, or load its code again after editing it.',
         });
 
         // On means: listed as enabled, not listed as disabled, and user extensions not switched off.

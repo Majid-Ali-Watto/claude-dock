@@ -1,4 +1,4 @@
-# Claude Quick Ask: GNOME Shell extension. Run `make help` for targets.
+# Claude Dock: GNOME Shell extension. Run `make help` for targets.
 UUID        := claude-quick-ask@learning.local
 SRC         := src
 BUILD       := build

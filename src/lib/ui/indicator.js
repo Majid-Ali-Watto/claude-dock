@@ -9,6 +9,7 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
+import * as Config from 'resource:///org/gnome/shell/misc/config.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
 import {ClaudeClient} from '../claude/client.js';
@@ -27,7 +28,7 @@ export const QuickAskIndicator = GObject.registerClass({GTypeName: TYPE_NAME},
 class QuickAskIndicator extends PanelMenu.Button {
     /** `path` is the extension's folder, for its icons. */
     _init({settings, openPreferences, reload, path}) {
-        super._init(0.0, 'Claude Quick Ask');
+        super._init(0.0, 'Claude Dock');
         this._settings = settings;
         this._client = new ClaudeClient(settings);
         this._store = new ChatStore();
@@ -58,7 +59,7 @@ class QuickAskIndicator extends PanelMenu.Button {
                 return;
             this._logos = logos;
             this._updateIcon();
-        }).catch(e => console.warn(`Claude Quick Ask: no Claude logo: ${e.message}`));
+        }).catch(e => console.warn(`Claude Dock: no Claude logo: ${e.message}`));
 
         this._planUsage = new PlanUsage(this._client, usage => {
             if (this._destroyed)
@@ -92,7 +93,7 @@ class QuickAskIndicator extends PanelMenu.Button {
         this._unsubscribe = this._store.subscribe((chat, finished, event) => this._chatChanged(chat, finished, event));
         this._store.load();
         // Review copies left by a crash or a reload are not in use: remove them.
-        removeReviewCopies().catch(e => console.warn(`Claude Quick Ask: ${e.message}`));
+        removeReviewCopies().catch(e => console.warn(`Claude Dock: ${e.message}`));
 
         this.menu.connect('open-state-changed', (_menu, open) => {
             if (open) {
@@ -130,8 +131,14 @@ class QuickAskIndicator extends PanelMenu.Button {
 
     // A desktop notification that opens `chat` when clicked.
     _notify(chat, title, body) {
+        // Shell 45 builds sources and notifications from positional arguments, and its notifications can't
+        // carry our icon or open the chat: a plain notification is shown instead.
+        if (Number.parseInt(Config.PACKAGE_VERSION, 10) < 46) {
+            Main.notify(title, body);
+            return;
+        }
         if (!this._source) {
-            this._source = new MessageTray.Source({title: 'Claude Quick Ask', icon: this._logos?.idle ?? this._fallbackIcon});
+            this._source = new MessageTray.Source({title: 'Claude Dock', icon: this._logos?.idle ?? this._fallbackIcon});
             this._source.connect('destroy', () => {
                 this._source = null;
             });

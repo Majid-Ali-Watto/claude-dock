@@ -9,8 +9,8 @@
 .qa-input { background-color: #e0e0e1; color: #222226; }
 .qa-input:hover { background-color: #d6d6d7; }
 .qa-input:focus {
-  background-color: st-mix(-st-accent-color, #e0e0e1, 5%);
-  box-shadow: inset 0 0 0 2px st-transparentize(-st-accent-color, 0.2);
+  background-color: st-mix(#3584e4, #e0e0e1, 5%); background-color: st-mix(-st-accent-color, #e0e0e1, 5%);
+  box-shadow: inset 0 0 0 2px st-transparentize(#3584e4, 0.2); box-shadow: inset 0 0 0 2px st-transparentize(-st-accent-color, 0.2);
 }
 .qa-entry, .qa-entry:hover, .qa-entry:focus { color: #222226; }
 .qa-entry StLabel.hint-text { color: rgba(34, 34, 38, 0.6); }

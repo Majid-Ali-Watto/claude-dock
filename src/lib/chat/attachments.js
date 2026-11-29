@@ -103,7 +103,7 @@ export async function attachmentFromImageBytes(bytes, name) {
     // it during the turn and keeps the result in its session, so old copies
     // can go.
     GLib.mkdir_with_parents(PASTE_DIR, 0o700);
-    pruneOldPastes().catch(e => console.warn(`Claude Quick Ask: could not clean ${PASTE_DIR}: ${e.message}`));
+    pruneOldPastes().catch(e => console.warn(`Claude Dock: could not clean ${PASTE_DIR}: ${e.message}`));
     const file = Gio.File.new_for_path(GLib.build_filenamev([PASTE_DIR, `pasted-${Date.now()}.png`]));
     await new Promise((resolve, reject) => {
         file.replace_contents_bytes_async(new GLib.Bytes(data), null, false,

@@ -5,8 +5,10 @@ const line = o => JSON.stringify(o);
 const transcript = [
     line({type: 'user', message: {role: 'user', content: [
         {type: 'text', text: '<ide_opened_file>x</ide_opened_file>'}, {type: 'text', text: 'why is it tracked?'}]}}),
-    line({type: 'assistant', message: {content: [{type: 'thinking', thinking: ''}, {type: 'text', text: 'Because '}]}}),
-    line({type: 'assistant', message: {content: [{type: 'text', text: 'it is source.'},
+    line({type: 'assistant', message: {id: 'm1', usage: {input_tokens: 10, cache_read_input_tokens: 90, output_tokens: 2},
+        content: [{type: 'thinking', thinking: ''}, {type: 'text', text: 'Because '}]}}),
+    line({type: 'assistant', message: {id: 'm1', usage: {input_tokens: 10, cache_read_input_tokens: 90, output_tokens: 30},
+        content: [{type: 'text', text: 'it is source.'},
         {type: 'tool_use', id: 't1', name: 'Bash', input: {command: 'git ls-files'}}]}}),
     line({type: 'user', message: {role: 'user', content: [{type: 'tool_result', tool_use_id: 't1', is_error: true, content: 'x'}]}}),
     line({type: 'user', isSidechain: true, message: {role: 'user', content: 'subagent talk'}}),
@@ -28,6 +30,7 @@ export function turnsATranscriptIntoChatItems() {
     equal(items[0].text, 'why is it tracked?', 'IDE wrapper text dropped');
     equal(items[1].text, 'Because it is source.', 'streamed pieces joined');
     equal([items[2].name, items[2].detail, items[2].state], ['Bash', 'git ls-files', 'error'], 'tool and its outcome');
+    equal(items[3].usage, {inputTokens: 100, cachedTokens: 90, outputTokens: 30, quick: false}, 'the turn\'s token use, counted once per message');
     ok(!items.some(i => i.text === 'subagent talk' || i.text === 'hand-back report'), 'subagents and peers left out');
 }
 

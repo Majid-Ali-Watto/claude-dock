@@ -69,7 +69,7 @@ export class ClaudeClient {
      * the conversation can be resumed), waits until it has exited, and rejects with
      * Gio.IOErrorEnum.CANCELLED.
      */
-    async ask({model, effort, permissionMode, workingDirectory, appendSystemPrompt, resume,
+    async ask({model, effort, permissionMode, workingDirectory, resume,
         content, addDirs = [], quick = false, allowCommands = true, persist = true,
         onInit = noop, onText = noop, onToolUse = noop, onToolResult = noop, onStatus = noop,
         onCompact = noop, onRateLimit = noop, onPermission = null, cancellable = null}) {
@@ -86,8 +86,6 @@ export class ClaudeClient {
         // "stdio" makes the CLI send a can_use_tool request on stdout and wait
         // for our answer on stdin. Without a handler, deny instead of hanging.
         argv.push(...askUser ? ['--permission-prompt-tool', 'stdio'] : ['--permission-prompts', 'none']);
-        if (appendSystemPrompt)
-            argv.push('--append-system-prompt', appendSystemPrompt);
         if (model)
             argv.push('--model', model);
         if (effort)
@@ -131,7 +129,7 @@ export class ClaudeClient {
         const send = object => {
             writes = writes.then(() => writeLine(stdin, JSON.stringify(object), cancellable)).catch(e => {
                 if (!e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
-                    console.warn(`Claude Quick Ask: could not write to Claude Code: ${e.message}`);
+                    console.warn(`Claude Dock: could not write to Claude Code: ${e.message}`);
             });
         };
         const closeStdin = () => {

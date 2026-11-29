@@ -94,7 +94,9 @@ export async function findLocalCopy({owner, repo}, folders) {
 
 /**
  * Fetches the branches the rules keep (and `extra`, which must exist on origin), and drops other
- * remote branches kept from earlier fetches. Resolves to the number of remote branches kept.
+ * remote branches kept from earlier fetches. Resolves to {kept, heads}: the number of remote branches
+ * kept, and the names of every branch origin has (so the Source list can offer all of them; the ones
+ * not kept are downloaded when picked for a review).
  */
 export async function fetchNeeded(cwd, extra = []) {
     const listed = await runGit(cwd, ['ls-remote', '--heads', 'origin'], FETCH_TIMEOUT_MS);
@@ -123,7 +125,25 @@ export async function fetchNeeded(cwd, extra = []) {
         else
             await runGit(cwd, ['update-ref', '-d', ref]);
     }
-    return kept;
+    return {kept, heads: onOrigin};
+}
+
+/**
+ * The number of the open pull request from `head` into `base` on GitHub, or null when there is none
+ * (or `gh` is missing or not signed in, so there is no telling).
+ */
+export async function findPr(cwd, head, base) {
+    if (!GLib.find_program_in_path('gh'))
+        return null;
+    const {ok, stdout} = await runCommand(['gh', 'pr', 'list', '--head', head, '--base', base, '--state', 'open',
+        '--json', 'number', '--limit', '1'], {cwd, timeoutMs: 60 * 1000});
+    if (!ok)
+        return null;
+    try {
+        return JSON.parse(stdout)[0]?.number ?? null;
+    } catch {
+        return null;
+    }
 }
 
 /**

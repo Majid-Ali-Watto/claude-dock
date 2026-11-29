@@ -47,7 +47,7 @@ export class ChatHistory {
             };
         } catch (e) {
             if (!(e instanceof GLib.Error && e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND)))
-                console.error(`Claude Quick Ask: could not read chat history: ${e.message}`);
+                console.error(`Claude Dock: could not read chat history: ${e.message}`);
             return {chats: [], cliCommands: null, folders: null, reviewRepo: null};
         }
     }
@@ -80,7 +80,7 @@ export class ChatHistory {
                 try {
                     file.replace_contents_finish(res);
                 } catch (e) {
-                    console.error(`Claude Quick Ask: could not save chat history: ${e.message}`);
+                    console.error(`Claude Dock: could not save chat history: ${e.message}`);
                 }
                 this._writeNext();
             });

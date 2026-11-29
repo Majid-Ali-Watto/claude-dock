@@ -57,7 +57,7 @@ export async function fetchesOnlyKeptBranchesAndUpdatesBothBeforeAReview() {
 
         // Only the kept branches come down; an older fetch's leftover is dropped.
         await must(b, 'update-ref', 'refs/remotes/origin/other/y', 'HEAD');
-        equal(await fetchNeeded(b), 2, 'main and release/15 are kept');
+        equal((await fetchNeeded(b)).kept, 2, 'main and release/15 are kept');
         const remotes = (await must(b, 'for-each-ref', '--format=%(refname)', 'refs/remotes/origin')).split('\n');
         equal(remotes.sort(), ['refs/remotes/origin/HEAD', 'refs/remotes/origin/main', 'refs/remotes/origin/release/15'],
             'other branches are not kept');

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Checks what Claude Quick Ask needs and offers to install what is missing.
+# Checks what Claude Dock needs and offers to install what is missing.
 #   tools/setup.sh          asks before installing (when run in a terminal)
 #   tools/setup.sh --yes    installs without asking
 #   tools/setup.sh --check  only reports
@@ -72,7 +72,8 @@ need_package glib-compile-schemas libglib2.0-bin "compiles the settings schema (
 need_package gnome-extensions gnome-shell "installs and enables extensions" || failed=1
 if have gnome-shell; then
     version=$(gnome-shell --version | sed 's/[^0-9]*\([0-9]*\).*/\1/')
-    [ "$version" = 50 ] || echo "warning: GNOME Shell $version found; this extension targets 50 and may not load"
+    [ "$version" -ge 45 ] 2>/dev/null || echo "warning: GNOME Shell $version found; this extension needs 45 to 50 (it was developed on 50)"
+    [ "$version" -le 50 ] 2>/dev/null || echo "note: GNOME Shell $version is newer than 50, the newest this extension was tested on"
 fi
 
 echo "Claude Code:"

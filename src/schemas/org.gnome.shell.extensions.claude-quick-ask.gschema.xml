@@ -4,7 +4,7 @@
           path="/org/gnome/shell/extensions/claude-quick-ask/">
     <key name="toggle-shortcut" type="as">
       <default><![CDATA[['<Super><Alt>c']]]></default>
-      <summary>Shortcut that opens the Quick Ask popup</summary>
+      <summary>Shortcut that opens the Claude Dock popup</summary>
     </key>
     <key name="ask-selection-shortcut" type="as">
       <default><![CDATA[['<Super><Alt>x']]]></default>

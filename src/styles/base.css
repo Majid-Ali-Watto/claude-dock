@@ -116,10 +116,10 @@
 .qa-folder { font-size: 0.8em; opacity: 0.55; max-width: 14em; }
 .qa-folder-button { padding: 2px 6px; border-radius: 8px; }
 .qa-folder-button:hover, .qa-folder-button:focus { background-color: rgba(127, 127, 127, 0.2); }
-.qa-chip.qa-allow { background-color: -st-accent-color; color: -st-accent-fg-color; }
-.qa-chip.qa-allow:hover, .qa-chip.qa-allow:focus { background-color: st-darken(-st-accent-color, 8%); }
-.qa-quick:checked { background-color: -st-accent-color; color: -st-accent-fg-color; }
-.qa-quick:checked:hover, .qa-quick:checked:focus { background-color: st-darken(-st-accent-color, 8%); }
+.qa-chip.qa-allow { background-color: #3584e4; background-color: -st-accent-color; color: #ffffff; color: -st-accent-fg-color; }
+.qa-chip.qa-allow:hover, .qa-chip.qa-allow:focus { background-color: st-darken(#3584e4, 8%); background-color: st-darken(-st-accent-color, 8%); }
+.qa-quick:checked { background-color: #3584e4; background-color: -st-accent-color; color: #ffffff; color: -st-accent-fg-color; }
+.qa-quick:checked:hover, .qa-quick:checked:focus { background-color: st-darken(#3584e4, 8%); background-color: st-darken(-st-accent-color, 8%); }
 .qa-context { font-size: 0.8em; opacity: 0.55; padding: 0 2px; }
 .qa-context.qa-context-high { opacity: 1; color: #e5a50a; font-weight: bold; }
 
@@ -131,14 +131,14 @@
 .qa-toolbar .qa-send {
   padding: 4px;
   border-radius: 6px;
-  background-color: -st-accent-color;
-  color: -st-accent-fg-color;
+  background-color: #3584e4; background-color: -st-accent-color;
+  color: #ffffff; color: -st-accent-fg-color;
 }
-.qa-send:hover, .qa-send:focus { background-color: st-darken(-st-accent-color, 8%); }
-.qa-send:active { background-color: st-darken(-st-accent-color, 18%); }
+.qa-send:hover, .qa-send:focus { background-color: st-darken(#3584e4, 8%); background-color: st-darken(-st-accent-color, 8%); }
+.qa-send:active { background-color: st-darken(#3584e4, 18%); background-color: st-darken(-st-accent-color, 18%); }
 .qa-send:running, .qa-send:running:hover, .qa-send:running:focus {
-  background-color: -st-accent-color;
-  color: -st-accent-fg-color;
+  background-color: #3584e4; background-color: -st-accent-color;
+  color: #ffffff; color: -st-accent-fg-color;
 }
 
 /* Header chat picker and chat list */
@@ -163,7 +163,7 @@
   background-color: rgba(127, 127, 127, 0.16);
   border: 1px solid rgba(127, 127, 127, 0.25);
 }
-.qa-search:focus, .qa-rename:focus { border-color: -st-accent-color; }
+.qa-search:focus, .qa-rename:focus { border-color: #3584e4; border-color: -st-accent-color; }
 .qa-search { margin-bottom: 6px; }
 
 .qa-busy { color: #d97757; }
@@ -187,7 +187,7 @@
 .qa-plan-row { spacing: 8px; }
 .qa-plan-label { font-size: 0.85em; font-weight: bold; }
 .qa-plan-reset { font-size: 0.8em; opacity: 0.6; }
-.qa-bar { height: 16px; min-width: 8em; font-size: 0.75em; font-weight: bold; color: -st-accent-color; }
+.qa-bar { height: 16px; min-width: 8em; font-size: 0.75em; font-weight: bold; color: #3584e4; color: -st-accent-color; }
 .qa-bar-warn { color: #e5a50a; }
 .qa-bar-full { color: #e01b24; }
 
@@ -237,7 +237,8 @@
 }
 .qa-review-row { spacing: 6px; }
 .qa-review-repo { font-weight: bold; max-width: 22em; }
-.qa-review-branch { max-width: 22em; }
+.qa-review-branch { max-width: 14em; }
+.qa-review-arrow { font-size: 1.1em; opacity: 0.6; }
 .qa-review-state { font-size: 0.85em; opacity: 0.75; padding: 0 4px; }
 .qa-review-message { font-size: 0.85em; opacity: 0.85; }
 .qa-review-error { color: #e5694a; opacity: 1; }
@@ -262,13 +263,13 @@
 .qa-dot-ok { background-color: #33d17a; }
 .qa-dot-warn { background-color: #e5a50a; }
 .qa-dot-bad { background-color: #e01b24; }
-.qa-chip.qa-primary { background-color: -st-accent-color; color: -st-accent-fg-color; }
-.qa-chip.qa-primary:hover, .qa-chip.qa-primary:focus { background-color: st-darken(-st-accent-color, 8%); }
+.qa-chip.qa-primary { background-color: #3584e4; background-color: -st-accent-color; color: #ffffff; color: -st-accent-fg-color; }
+.qa-chip.qa-primary:hover, .qa-chip.qa-primary:focus { background-color: st-darken(#3584e4, 8%); background-color: st-darken(-st-accent-color, 8%); }
 
 /* MCP servers, plugins and skills */
 .qa-manage { spacing: 6px; }
 .qa-manage-tabs { spacing: 6px; }
-.qa-manage-tabs .qa-chip:checked, .qa-scope .qa-chip:checked { background-color: -st-accent-color; color: -st-accent-fg-color; }
+.qa-manage-tabs .qa-chip:checked, .qa-scope .qa-chip:checked { background-color: #3584e4; background-color: -st-accent-color; color: #ffffff; color: -st-accent-fg-color; }
 .qa-manage-intro { font-size: 0.9em; opacity: 0.7; }
 .qa-manage-top { spacing: 6px; }
 .qa-form { spacing: 4px; padding: 10px 12px; }
@@ -303,3 +304,4 @@
 .qa-todo-completed { opacity: 0.55; }
 .qa-todo-in_progress { font-weight: bold; }
 .qa-permission-file { font-weight: bold; font-size: 0.9em; }
+.qa-actions-row { spacing: 6px; }

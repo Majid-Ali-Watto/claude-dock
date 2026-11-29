@@ -73,6 +73,7 @@ export class ChatList {
         // Blank chats are listed only while they hold unsent text.
         return this._chats.filter(c => !c.empty || c.draft.trim()).sort((a, b) => b.updated - a.updated)
             .filter(c => !query || chatTitle(c).toLowerCase().includes(query) ||
+                c.prompts.some(p => p.toLowerCase().includes(query)) ||
                 c.items.some(i => typeof i.text === 'string' && i.text.toLowerCase().includes(query)) ||
                 c.draft.toLowerCase().includes(query));
     }

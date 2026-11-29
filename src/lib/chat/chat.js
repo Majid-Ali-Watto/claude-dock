@@ -1,14 +1,17 @@
 // One conversation with Claude Code.
 //
-// A chat records everything it shows as plain items, so it can be saved and
-// shown again later; `--resume <sessionId>` gives Claude back its own context.
+// A chat shows its conversation as plain items. The conversation itself lives in
+// Claude Code's own session file (shared with the terminal and VS Code), so once a
+// chat has a session only a small record is saved here and the items are read back
+// from that file when the chat is opened; `--resume <sessionId>` gives Claude back
+// its own context. Chats without a session yet keep their items in the record.
 // Several chats can run at once: each send starts its own CLI process.
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 
 import {attachmentFromPath, buildMessage, withText} from './attachments.js';
 import {errorNotice, explainError} from '../claude/errors.js';
-import {sessionUpdated} from '../claude/sessions.js';
+import {loadSession, sessionUpdated} from '../claude/sessions.js';
 import {mentionedPaths} from '../commands/completions.js';
 import {ChatView} from '../ui/chatView.js';
 import {formatTokens} from '../ui/format.js';
@@ -20,6 +23,10 @@ import {formatTokens} from '../ui/format.js';
  */
 export const CHAT_ONLY_DIR = GLib.build_filenamev([GLib.get_user_data_dir(), 'claude-quick-ask', 'chat-only']);
 
+// How many of a chat's messages are kept in its small record, and how much of each.
+const MAX_PROMPTS = 12;
+const PROMPT_CHARS = 200;
+
 export class Chat {
     /**
      * onChange(chat, save, event) is called when the chat's title, state or
@@ -27,7 +34,7 @@ export class Chat {
      */
     constructor({id = GLib.uuid_string_random(), sessionId = null, title = '', cwd = null, updated = Date.now(),
         items = [], extraDirs = [], context = null, totals = null, options = {}, draft = '', review = false,
-        noFolder = false, syncedAt = null}, onChange) {
+        noFolder = false, syncedAt = null, lean = false, prompts = []}, onChange) {
         this.id = id;
         this.sessionId = sessionId;
         this.title = title;
@@ -48,6 +55,12 @@ export class Chat {
         // When Claude Code's file for this session last changed while the items here matched it (ms);
         // a later change means the session was continued elsewhere (VS Code, the terminal).
         this.syncedAt = syncedAt;
+        // Claude Code's file for the session is known to exist, so the record needn't keep the items.
+        this.sessionKnown = lean;
+        // False for a chat whose items are still in the session file (see ensureLoaded).
+        this.loaded = !lean || items.length > 0;
+        this._savedPrompts = prompts; // the user's recent messages, kept to search and recall while unloaded
+        this._loading = null;
         // How full the context window is after the last request: {tokens, window}.
         this.context = context;
         // Everything this chat has used: {inputTokens, cachedTokens, outputTokens, costUSD}.
@@ -68,7 +81,45 @@ export class Chat {
     }
 
     get empty() {
-        return this.items.length === 0;
+        return this.loaded && this.items.length === 0;
+    }
+
+    /** The user's most recent messages, oldest first (a few, cut short): for searching chats and recalling messages. */
+    get prompts() {
+        if (!this.loaded)
+            return this._savedPrompts;
+        return this.items.filter(i => i.kind === 'user' && i.text).map(i => i.text.slice(0, PROMPT_CHARS)).slice(-MAX_PROMPTS);
+    }
+
+    /**
+     * Reads the conversation from Claude Code's session file when it isn't here yet. A session that
+     * Claude Code no longer has (it deletes old ones) leaves the chat empty, with a note.
+     */
+    ensureLoaded() {
+        if (this.loaded)
+            return Promise.resolve();
+        this._loading ??= (async () => {
+            try {
+                const [{items}, changed] = await Promise.all([loadSession(this.cwd, this.sessionId), sessionUpdated(this.cwd, this.sessionId)]);
+                this.items = items;
+                this.syncedAt = changed;
+            } catch {
+                this.sessionKnown = false;
+                this.items = [{kind: 'notice', level: 'info', text: 'Claude Code no longer has this conversation ' +
+                    '(it removes old sessions), so only its title is left.'}];
+            }
+            this.loaded = true;
+            this._view?.actor.destroy();
+            this._view = null;
+        })();
+        return this._loading;
+    }
+
+    /** Looks for the session's file, so a chat that still holds its items can let go of them (see toJSON). */
+    async verifySession() {
+        if (!this.sessionId || !this.cwd || this.sessionKnown)
+            return;
+        this.sessionKnown = await sessionUpdated(this.cwd, this.sessionId) !== null;
     }
 
     /** True while Claude is waiting for the user to allow or deny an action. */
@@ -99,6 +150,9 @@ export class Chat {
      * tools (see ClaudeClient.ask).
      */
     async send(prompt, attachments, client, options) {
+        if (this.running || this._disposed)
+            return;
+        await this.ensureLoaded();
         if (this.running || this._disposed)
             return;
         if (this.noFolder) {
@@ -183,7 +237,7 @@ export class Chat {
             if (e instanceof GLib.Error && e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED)) {
                 this._notice('Stopped.');
             } else {
-                console.error(`Claude Quick Ask: ${e.message}`);
+                console.error(`Claude Dock: ${e.message}`);
                 this._notice(errorNotice(e.message), 'error');
                 authFailed = explainError(e.message).signedOut;
             }
@@ -193,8 +247,11 @@ export class Chat {
             for (const resolve of this._idleWaiters.splice(0))
                 resolve();
             // The session file now holds this request: only later changes come from elsewhere.
-            if (this.sessionId)
-                this.syncedAt = await sessionUpdated(this.cwd, this.sessionId) ?? this.syncedAt;
+            if (this.sessionId) {
+                const changed = await sessionUpdated(this.cwd, this.sessionId);
+                this.syncedAt = changed ?? this.syncedAt;
+                this.sessionKnown = this.sessionKnown || changed !== null;
+            }
             this._record({kind: 'end', usage});
             this.updated = Date.now();
             if (!this._disposed)
@@ -205,6 +262,7 @@ export class Chat {
     /** Replaces what the chat shows with `items` read from its session (it was continued elsewhere). */
     replaceItems(items, syncedAt) {
         this.items = items;
+        this.loaded = true;
         this.syncedAt = syncedAt;
         this._view?.actor.destroy();
         this._view = null;
@@ -270,10 +328,11 @@ export class Chat {
     }
 
     toJSON() {
-        const {id, sessionId, title, cwd, updated, items, extraDirs, context, totals, options, draft, review, noFolder,
-            syncedAt} = this;
-        return {id, sessionId, title, cwd, updated, items, extraDirs, context, totals, options, draft, review, noFolder,
-            syncedAt};
+        const {id, sessionId, title, cwd, updated, extraDirs, context, totals, options, draft, review, noFolder, syncedAt} = this;
+        // With Claude Code's session file known to exist, that file holds the conversation: not copied here.
+        const lean = Boolean(sessionId) && this.sessionKnown;
+        return {id, sessionId, title, cwd, updated, items: lean ? [] : this.items, extraDirs, context, totals, options,
+            draft, review, noFolder, syncedAt, lean, prompts: lean ? this.prompts : []};
     }
 
     _addUsage(usage) {

@@ -201,7 +201,7 @@ export async function openInVSCode({cwd, extraDirs = [], sessionId = null, promp
                 'which one is this chat\'s. Its window is open: pick the session in the Claude panel\'s history.');
     }
     if (windowId === null)
-        console.warn('Claude Quick Ask: could not tell which VS Code window is the chat\'s; using the active one');
+        console.warn('Claude Dock: could not tell which VS Code window is the chat\'s; using the active one');
     await sleep(VSCODE_WINDOW_SETTLE_MS);
     await runAndWait([code.program, '--open-url', vscodeUrl(code.scheme, {sessionId, prompt, windowId})]);
 }

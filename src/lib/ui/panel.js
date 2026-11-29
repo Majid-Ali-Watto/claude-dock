@@ -15,8 +15,8 @@ import {PromptRecall, recentPrompts} from '../chat/promptRecall.js';
 import {PERMISSION_MODES, effortLabel, modelLabel} from '../choices.js';
 import {formatContext, formatTokens} from './format.js';
 import {fileType} from '../files.js';
-import {branchChoices, isRepository, listBranches, repoStatus, reviewPrompt, switchBranch} from '../git.js';
-import {fetchNeeded, parsePrLink, prepareBranches, prepareLink, projectReviewer, removeCopy} from '../review.js';
+import {branchChoices, isRepository, listBranches, repoStatus, reviewPrompt, sourceChoices} from '../git.js';
+import {fetchNeeded, findPr, parsePrLink, prepareBranches, prepareLink, projectReviewer, removeCopy} from '../review.js';
 import {COMMANDS, chatToMarkdown, findCommand, findTerminal, findVSCode, memoryFiles, openInTerminal, openInVSCode, resolveFolder} from '../commands/catalog.js';
 import {API_KEY_HELP, AUTH_METHODS, INSTALL_ARGV, checkSetup, describeSetup, needsAttention} from '../claude/setup.js';
 import {listSessions, loadSession, sessionUpdated} from '../claude/sessions.js';
@@ -30,12 +30,6 @@ import {NewChatList} from './newChatList.js';
 import {ReviewBar} from './reviewBar.js';
 import {SuggestionList} from './suggestionList.js';
 import {ChipRow, attachmentChip, chipButton, iconButton, setTooltip} from './widgets.js';
-
-// Added to Claude Code's own system prompt, which it still needs for tool use.
-const APPEND_SYSTEM_PROMPT =
-    'This request comes from a small desktop chat popup, and only your text replies are shown there. ' +
-    'Keep replies short: a few sentences or a brief list. ' +
-    'The popup renders only bold, inline code, fenced code blocks and bullet lists; do not use tables or links.';
 
 // Settings behind the per-chat options (a chat's own choice wins over these).
 const OPTION_SETTINGS = {model: 'model', effort: 'effort', permissionMode: 'permission-mode'};
@@ -90,9 +84,11 @@ export class ChatPanel {
         this._sessionsToken = 0;
         this._body_name = 'chat'; // what the body shows: 'chat', 'chats', 'folders', 'branches' or 'new'
         this._folderMode = 'folder'; // what a pick in the folder list does: 'folder' or 'repo' (a review)
-        // The repository of the review chat in view, its branch choices, base, status and a running operation.
-        this._reviewState = {path: undefined, repo: null, status: null, branches: [], choices: [], base: null,
-            busy: null, message: null, request: 0};
+        // The repository of the review chat in view, its branch choices, the Source (branch with the changes;
+        // null = the checked-out one) and Target (`base`: the branch they go into), the branches origin had at
+        // the last Fetch, status and a running operation.
+        this._reviewState = {path: undefined, repo: null, status: null, branches: [], choices: [], source: null, base: null,
+            remoteHeads: [], busy: null, message: null, request: 0};
 
         const box = new St.BoxLayout({
             orientation: Clutter.Orientation.VERTICAL,
@@ -203,10 +199,13 @@ export class ChatPanel {
         this._branches = new BranchList({onPick: (choice, purpose) => this._pickBranch(choice, purpose)});
         this._reviewBar = new ReviewBar({
             onRepo: () => this._showFolders(this._body_name !== 'folders', 'repo'),
-            onBranch: () => this._showBranches('branch'),
-            onBase: () => this._showBranches('base'),
-            onFetch: () => this._reviewRun('Fetching…', async () =>
-                `Fetched. ${await fetchNeeded(this._reviewState.repo)} branches kept.`),
+            onSource: () => this._showBranches('source'),
+            onTarget: () => this._showBranches('target'),
+            onFetch: () => this._reviewRun('Fetching…', async () => {
+                const {kept, heads} = await fetchNeeded(this._reviewState.repo);
+                this._reviewState.remoteHeads = heads;
+                return `Fetched. ${heads.length} branches on origin are in Source; ${kept} are downloaded.`;
+            }),
             onReview: () => this._startReview(),
         });
         box.add_child(this._reviewBar.actor);
@@ -648,7 +647,7 @@ export class ChatPanel {
             if (path)
                 this._pickFolder(path);
         } catch (e) {
-            Main.notifyError('Claude Quick Ask', `Could not choose a folder: ${e.message}`);
+            Main.notifyError('Claude Dock', `Could not choose a folder: ${e.message}`);
         }
         this._host.reclaim();
     }
@@ -715,7 +714,6 @@ export class ChatPanel {
             // A review reads the repository, so it needs the tools quick mode takes away.
             quick: !this._review && this._settings.get_boolean('quick-mode'),
             onRateLimit: info => this._planUsage.fromRateLimit(info),
-            appendSystemPrompt: APPEND_SYSTEM_PROMPT,
         });
     }
 
@@ -886,7 +884,7 @@ export class ChatPanel {
             if (!chat.empty)
                 chat.note('Opened in VS Code. Work in one place at a time: this chat and VS Code share one session.');
         } catch (e) {
-            Main.notifyError('Claude Quick Ask', `Could not open VS Code: ${e.message}`);
+            Main.notifyError('Claude Dock', `Could not open VS Code: ${e.message}`);
         } finally {
             this._opening = false;
         }
@@ -901,7 +899,7 @@ export class ChatPanel {
             this._host.release();
             await openInVSCode({cwd: path});
         } catch (e) {
-            Main.notifyError('Claude Quick Ask', `Could not open VS Code: ${e.message}`);
+            Main.notifyError('Claude Dock', `Could not open VS Code: ${e.message}`);
         } finally {
             this._opening = false;
         }
@@ -963,7 +961,7 @@ export class ChatPanel {
         this._host.release();
     }
 
-    // /setup: what Claude Quick Ask needs, and (with "install") Claude Code's installer in a terminal.
+    // /setup: what Claude Dock needs, and (with "install") Claude Code's installer in a terminal.
     async _setup(argument) {
         if (argument === 'install') {
             openInTerminal(GLib.get_home_dir(), INSTALL_ARGV);
@@ -1045,7 +1043,7 @@ export class ChatPanel {
         }
         const chat = this._store.create({
             sessionId: session.id, cwd: session.cwd, title: session.title, items: loaded.items,
-            updated: session.updated, syncedAt: session.updated,
+            updated: session.updated, syncedAt: session.updated, lean: true,
         });
         this._store.save();
         this._switchTo(chat);
@@ -1056,6 +1054,13 @@ export class ChatPanel {
     async _syncFromSession(chat) {
         if (!chat.sessionId || !chat.cwd || chat.running)
             return;
+        // A chat whose conversation is still in Claude Code's file: read it now.
+        if (!chat.loaded) {
+            await chat.ensureLoaded();
+            if (this._active === chat && this._body_name === 'chat' && !this._destroyed)
+                this._showBody('chat');
+            return;
+        }
         const changed = await sessionUpdated(chat.cwd, chat.sessionId);
         if (!changed || this._destroyed || chat.running || changed <= (chat.syncedAt ?? chat.updated) + SYNC_TOLERANCE_MS)
             return;
@@ -1128,7 +1133,7 @@ export class ChatPanel {
         this._suggestions.hide();
         if (attach) {
             this._attachPaths([GLib.build_filenamev([this._chatCwd(), item.path])]).catch(e =>
-                Main.notifyError('Claude Quick Ask', `Could not attach files: ${e.message}`));
+                Main.notifyError('Claude Dock', `Could not attach files: ${e.message}`));
         }
         if (viaEnter && item.submit)
             this._ask();
@@ -1140,7 +1145,7 @@ export class ChatPanel {
         try {
             await this._attachPaths(await pickFiles());
         } catch (e) {
-            Main.notifyError('Claude Quick Ask', `Could not attach files: ${e.message}`);
+            Main.notifyError('Claude Dock', `Could not attach files: ${e.message}`);
         }
         this._host.reclaim();
     }
@@ -1161,7 +1166,7 @@ export class ChatPanel {
                     .filter(uri => uri.startsWith('file://'))
                     .map(uri => GLib.filename_from_uri(uri)[0]);
                 this._attachPaths(paths).catch(e =>
-                    Main.notifyError('Claude Quick Ask', `Could not attach files: ${e.message}`));
+                    Main.notifyError('Claude Dock', `Could not attach files: ${e.message}`));
             });
             return true;
         }
@@ -1174,7 +1179,7 @@ export class ChatPanel {
                     if (!this._destroyed)
                         this._setAttachments([...this._attachments, attachment]);
                 } catch (e) {
-                    Main.notifyError('Claude Quick Ask', `Could not attach the image: ${e.message}`);
+                    Main.notifyError('Claude Dock', `Could not attach the image: ${e.message}`);
                 }
             });
             return true;
@@ -1229,7 +1234,7 @@ export class ChatPanel {
             if (file)
                 await this._attachPaths([file.get_path()]);
         } catch (e) {
-            Main.notifyError('Claude Quick Ask', `Could not take the screenshot: ${e.message}`);
+            Main.notifyError('Claude Dock', `Could not take the screenshot: ${e.message}`);
         } finally {
             this._screenshotting = false;
             if (!this._destroyed)
@@ -1329,15 +1334,15 @@ export class ChatPanel {
     _updateReviewBar() {
         if (!this._reviewBar)
             return;
-        const {repo, status, base, busy, message} = this._reviewState;
-        this._reviewBar.update({repo, status, base, busy, message});
+        const {repo, status, source, base, busy, message} = this._reviewState;
+        this._reviewBar.update({repo, status, source: source ?? status?.branch ?? null, target: base, busy, message});
     }
 
     // The folder in view changed: the bar shows if it is a git repository.
     _setRepo(path) {
         const state = this._reviewState;
-        Object.assign(state, {path, repo: null, status: null, branches: [], choices: [], message: null,
-            request: state.request + 1});
+        Object.assign(state, {path, repo: null, status: null, branches: [], choices: [], source: null, base: null,
+            remoteHeads: [], message: null, request: state.request + 1});
         if (path)
             this._resolveRepo(path);
         this._updateReviewBar();
@@ -1408,79 +1413,108 @@ export class ChatPanel {
         this._entry.grab_key_focus();
     }
 
-    // The branch list: to check one out ('branch') or to choose what reviews compare with ('base').
+    // The branch list: the Source (the branch with the changes) or the Target (the one they go into).
     _showBranches(purpose) {
         if (this._body_name === 'branches' && this._branchPurpose === purpose) {
             this._showBody('chat');
             return;
         }
-        const {branches = [], choices, status, base} = this._reviewState;
+        const {branches = [], status, source, base, remoteHeads} = this._reviewState;
         this._branchPurpose = purpose;
-        if (purpose === 'branch') {
-            this._branches.update(choices.map(c => ({label: c.label, detail: c.detail, value: c, remote: c.remote})),
-                'branch', status?.branch);
+        if (purpose === 'source') {
+            // Every branch on origin once Fetch has listed them; the ones not downloaded yet come down at Review.
+            this._branches.update(sourceChoices(branches, remoteHeads)
+                .map(c => ({label: c.label, detail: c.detail, value: c, remote: c.remote})), 'source', source ?? status?.branch);
         } else {
             const refs = [...new Set(branches.map(b => b.remote ? `${b.remote}/${b.name}` : b.name))];
-            this._branches.update(refs.map(ref => ({label: ref, detail: '', value: ref})), 'base', base);
+            this._branches.update(refs.map(ref => ({label: ref, detail: '', value: ref})), 'target', base);
         }
         this._showBody('branches');
     }
 
+    // Choosing only records the choice: Review updates the branches and checks the Source out.
     _pickBranch(item, purpose) {
         const state = this._reviewState;
         this._showBody('chat');
-        if (purpose === 'base') {
+        if (purpose === 'target')
             state.base = item.value;
-            this._updateReviewBar();
-            return;
-        }
-        if (item.value.current)
-            return;
-        // Git would carry uncommitted changes along or stop halfway; asking to clean up first is clearer.
-        if (state.status?.changes > 0) {
-            state.message = {
-                text: `You have ${state.status.changes} file(s) with uncommitted changes. Commit or stash them ` +
-                    'before switching branches.',
-                error: true,
-            };
-            this._updateReviewBar();
-            return;
-        }
-        this._reviewRun(`Switching to ${item.label}…`, async () => {
-            await switchBranch(state.repo, item.value);
-            return `Switched to ${item.label}.`;
-        });
+        else
+            state.source = item.value.name;
+        state.message = null;
+        this._updateReviewBar();
     }
 
-    // Updates both branches (fast-forward only), then starts the review in a chat of its own.
+    // Updates Source and Target (fast-forward only), checks the Source out, then starts the review in a chat of
+    // its own: on the pull request if there is one, otherwise reported in the chat.
     _startReview() {
         const state = this._reviewState;
-        const branch = state.status?.branch;
+        const head = state.source ?? state.status?.branch;
         if (!state.repo || state.busy)
             return;
-        if (!branch) {
-            this._say('Check out a branch first.');
+        if (!head) {
+            this._say('Choose the Source branch first: the one with the changes.');
             return;
         }
         if (!state.base) {
-            this._say('Choose the branch to compare with first (vs).');
+            this._say('Choose the Target branch first: the one the changes go into.');
             return;
         }
         const base = state.base.replace(/^origin\//, '');
+        if (head === base) {
+            state.message = {text: 'Source and Target are the same branch: choose two different ones.', error: true};
+            this._updateReviewBar();
+            return;
+        }
         const chat = this._active.empty && !this._active.running
             ? this._active : this._newChat({cwd: state.repo, review: true});
         if (chat !== this._active)
             this._switchTo(chat);
         chat.review = true;
-        chat.title = `Review: ${branch} vs ${base}`;
-        this._reviewRun(`Updating ${base} and ${branch}…`, async () => {
-            await prepareBranches(state.repo, {base, head: branch});
+        chat.title = `Review: ${head} → ${base}`;
+        this._reviewRun(`Updating ${base} and ${head}…`, async () => {
+            await prepareBranches(state.repo, {base, head});
             return 'Both branches are up to date.';
         }).then(async ok => {
             if (!ok || this._destroyed)
                 return;
-            this._send(chat, reviewPrompt(branch, base, null, await projectReviewer(state.repo)), []);
+            const pr = await findPr(state.repo, head, base);
+            const message = reviewPrompt(head, base, pr, pr ? await projectReviewer(state.repo) : null, {noPr: pr === null});
+            if (pr === null)
+                chat.note('There is no open pull request for these branches yet, so nothing is posted on GitHub: ' +
+                    'the problems are listed here for you to fix.');
+            await this._send(chat, message, []);
+            this._offerNextSteps(chat, {head, base, pr});
         });
+    }
+
+    // After a review: what the user is likely to do next, as buttons under the findings.
+    _offerNextSteps(chat, {head, base, pr}) {
+        if (this._destroyed || !chat.lastReply)
+            return;
+        const actions = [
+            {label: 'Fix these issues', tooltip: 'Asks Claude to fix the problems it just listed, in this chat. With the ' +
+                'default permission mode it asks before changing a file, and it does not commit or push.',
+            run: () => this._send(chat, 'Now fix the problems you listed in this review, starting with the most serious. ' +
+                `Work in the checked-out branch (${head}), make the smallest change that fixes each one, and run the ` +
+                'project\'s tests if it has any. Do not commit or push: tell me what you changed.', [])},
+            {label: 'Open in VS Code', tooltip: 'Opens this repository in VS Code and continues this conversation in ' +
+                'its Claude panel, to fix things there.',
+            run: () => this._openInVSCode(chat)},
+            {label: 'Copy the review', tooltip: 'Copies Claude\'s findings as text, for a message or a ticket.',
+                run: () => St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, chat.lastReply)},
+            {label: 'Review again', tooltip: 'Updates both branches and reviews them again, for example after fixing.',
+                run: () => this._startReview()},
+        ];
+        if (pr === null) {
+            actions.splice(2, 0, {label: 'Create a pull request', tooltip: 'Asks Claude to open a pull request from the ' +
+                'Source into the Target with `gh pr create`. It shows you the title and description first.',
+            run: () => this._send(chat, `Create a pull request from ${head} into ${base} with \`gh pr create --base ${base} ` +
+                `--head ${head}\`. Write a clear title and description from the changes and this review. Show me the ` +
+                'title and description before you create it, and push the branch first if it is not on origin.', [])});
+        }
+        chat.view.addActions(pr === null
+            ? 'The review is above. What next? Nothing has been posted or changed.'
+            : 'The review is above (and posted on the pull request). What next?', actions);
     }
 
     // A pasted pull request or compare link: the branches are prepared (the repository is copied to a
@@ -1499,22 +1533,27 @@ export class ChatPanel {
             chat.note(`Could not prepare the review: ${e.message}`);
             return;
         }
-        const {cwd, base, head, pr, temp} = prepared;
+        const {cwd, base, head, temp} = prepared;
+        // A compare link has no pull request number; there may still be one for these branches.
+        const pr = prepared.pr ?? await findPr(cwd, head, base);
         if (!temp) {
             this._store.rememberFolder(cwd);
             this._store.rememberReviewRepo(cwd);
         }
-        chat.title = `Review: ${head} vs ${base}`;
+        chat.title = `Review: ${head} → ${base}`;
         chat.cwd = cwd;
         this._refresh();
-        const reviewer = await projectReviewer(cwd);
-        let message = reviewPrompt(head, base, pr, reviewer);
+        const reviewer = pr ? await projectReviewer(cwd) : null;
+        let message = reviewPrompt(head, base, pr, reviewer, {noPr: pr === null});
         // A repository's own command takes only the target as its argument, so nothing is added to it.
         if (prompt && !message.startsWith('/'))
             message += `\n\nThe message with the link: ${prompt}`;
         const sent = this._send(chat, message, attachments);
+        // A copy that is about to be removed can't be fixed in; otherwise the usual next steps.
         if (temp)
             sent.finally(() => this._endLinkReview(chat, temp));
+        else
+            sent.then(() => this._offerNextSteps(chat, {head, base, pr}));
     }
 
     // Removes a review's temporary copy once the review is done. The chat keeps its messages, but a
@@ -1523,7 +1562,7 @@ export class ChatPanel {
         try {
             await removeCopy(temp);
         } catch (e) {
-            console.warn(`Claude Quick Ask: could not remove ${temp}: ${e.message}`);
+            console.warn(`Claude Dock: could not remove ${temp}: ${e.message}`);
         }
         if (this._destroyed)
             return;
@@ -1580,8 +1619,10 @@ export class ChatPanel {
     // What a blank chat of this kind shows: a short welcome, with prompts to start from.
     _welcomeFor(chat) {
         if (chat.review) {
-            return {title: 'Review a pull request',
-                text: 'Pick the branch to review above, then press Review. Or ask about anything in the repository.'};
+            return {title: 'Review changes',
+                text: 'Choose the Source (the branch with the changes) and the Target (the branch they go into) ' +
+                    'above, then press Review. With a pull request open for them, Claude comments on it; without ' +
+                    'one, it lists the problems here and you can have them fixed. Or ask about anything in the repository.'};
         }
         if (chat.noFolder) {
             return {title: 'Just chat',

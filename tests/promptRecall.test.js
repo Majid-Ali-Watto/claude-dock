@@ -2,7 +2,7 @@ import {PromptRecall, recentPrompts} from '../src/lib/chat/promptRecall.js';
 import {replyPreview} from '../src/lib/ui/format.js';
 import {equal} from './assert.js';
 
-const chat = (updated, ...texts) => ({updated, items: texts.flatMap(text => [{kind: 'user', text}, {kind: 'text', text: 'reply'}])});
+const chat = (updated, ...texts) => ({updated, prompts: texts});
 
 export function recentPromptsAreNewestFirstAndUnique() {
     const chats = [chat(1, 'old', 'shared'), chat(2, 'first', 'shared', 'last')];

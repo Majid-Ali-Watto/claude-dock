@@ -1,8 +1,15 @@
 {
   "uuid": "claude-quick-ask@learning.local",
-  "name": "Claude Quick Ask",
-  "description": "Press a shortcut, ask Claude a question, and read the streamed answer in a panel popup.",
-  "shell-version": ["50"],
+  "name": "Claude Dock",
+  "description": "A top-bar popup for Claude Code: chat, PR reviews, MCP servers, plugins and skills, with chats shared with the terminal and VS Code.",
+  "shell-version": [
+    "45",
+    "46",
+    "47",
+    "48",
+    "49",
+    "50"
+  ],
   "settings-schema": "org.gnome.shell.extensions.claude-quick-ask",
   "version": 1
 }

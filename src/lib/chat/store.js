@@ -38,8 +38,13 @@ export class ChatStore {
         this.folders = folders ?? [...new Set(records.map(r => r.cwd).filter(Boolean))];
         this.reviewRepo = reviewRepo;
         for (const record of records) {
-            if (!this.chats.some(c => c.id === record.id))
-                this.chats.push(new Chat(record, (chat, save, event) => this._changed(chat, save, event)));
+            if (!this.chats.some(c => c.id === record.id)) {
+                const chat = new Chat(record, (c, save, event) => this._changed(c, save, event));
+                this.chats.push(chat);
+                // A record from before chats were kept in Claude Code's files still holds its items: it lets
+                // go of them at the next save, once the session file is known to exist.
+                chat.verifySession().then(() => this.save());
+            }
         }
         this._emit(null, false);
     }

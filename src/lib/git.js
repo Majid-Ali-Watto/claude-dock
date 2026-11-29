@@ -128,6 +128,21 @@ export function branchChoices(branches) {
 }
 
 /**
+ * What the Source list offers: branchChoices(), then the branches origin has that are neither on this
+ * computer nor fetched (`remoteHeads`, from the last Fetch), so every branch can be picked. Those
+ * are downloaded when the review starts.
+ */
+export function sourceChoices(branches, remoteHeads = []) {
+    const choices = branchChoices(branches);
+    const known = new Set(choices.map(c => c.name));
+    for (const name of [...remoteHeads].sort()) {
+        if (!known.has(name))
+            choices.push({name, label: `origin/${name}`, current: false, remote: 'origin', detail: 'on origin, not downloaded yet'});
+    }
+    return choices;
+}
+
+/**
  * The checked-out branch and its state: {branch, upstream, ahead, behind, changes, untracked}.
  * `branch` is null on a detached HEAD; `changes` counts files with uncommitted changes
  * (staged or not), `untracked` the files git doesn't know.
@@ -177,17 +192,28 @@ export async function switchBranch(cwd, choice) {
         throw new Error(stderr || `could not switch to ${choice.name}`);
 }
 
-/** The message that starts a review of `branch` against `base`. */
 /**
  * The message that starts a review. Claude reviews the pull request on GitHub: it posts
  * comments where something needs changing, and approves otherwise. On a re-review it first
- * checks the earlier comments. `pr` is the pull request's number, when the link gave it.
+ * checks the earlier comments. `pr` is the pull request's number, when there is one. With `noPr`
+ * there is no pull request yet: nothing is posted, and the problems are reported in the chat for
+ * the user to fix, so a repository's own PR reviewer (which posts to one) is not used.
  */
-export function reviewPrompt(branch, base, pr = null, reviewer = null) {
+export function reviewPrompt(branch, base, pr = null, reviewer = null, {noPr = false} = {}) {
     const target = pr ? `pull request #${pr}` : `branch ${branch}`;
     const range = base ? `${base}...${branch}` : branch;
     // Only what the pull request changes: the diff since the branch split from its base.
     const scope = `Scope: only the change in \`git diff ${range}\`. Do not report problems in code it doesn't touch.`;
+    if (noPr) {
+        return [
+            `Review branch ${branch}${base ? ` into ${base}` : ''}. There is no pull request yet, so post nothing on GitHub. ${scope}`,
+            `1. Read the change (\`git diff ${range}\`) and its commits (\`git log ${base ? `${base}..${branch}` : branch}\`).`,
+            '2. Look for real problems only: bugs, unhandled cases, security issues, broken behaviour, missing tests.',
+            '3. Report them here as a numbered list, most serious first. For each: `file:line`, what is wrong and ' +
+            'why it matters, and how to fix it. If there is nothing to fix, say so in one line.',
+            'Do not change files, commit or push: I will ask when I want the fixes made.',
+        ].join('\n');
+    }
     // The repository's own reviewer does the whole job (posting, re-review, approval), so it gets the target only.
     if (reviewer?.kind === 'command')
         return `/${reviewer.name} ${pr ?? branch}`;
