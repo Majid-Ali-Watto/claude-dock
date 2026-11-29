@@ -175,19 +175,21 @@
   border-radius: 10px;
   background-color: rgba(127, 127, 127, 0.1);
 }
-.qa-plan-header { spacing: 6px; }
+.qa-plan-header { spacing: 8px; }
 .qa-plan-title { font-size: 0.8em; font-weight: bold; opacity: 0.75; }
+.qa-plan-figures { spacing: 10px; }
+.qa-plan-figure { font-size: 0.8em; }
+.qa-plan-figure.qa-bar-warn, .qa-plan-figure.qa-bar-full { font-weight: bold; }
 .qa-plan-status { font-size: 0.75em; opacity: 0.55; }
 .qa-plan-refresh { padding: 3px; }
-.qa-plan-rows { spacing: 3px; }
-.qa-plan-row { spacing: 8px; font-size: 0.82em; }
-.qa-plan-label { min-width: 6.5em; }
-.qa-plan-percent { min-width: 2.8em; font-weight: bold; }
-.qa-plan-reset { opacity: 0.6; }
-.qa-bar { width: 96px; height: 6px; color: -st-accent-color; }
+.qa-plan-rows { spacing: 6px; padding-top: 4px; }
+.qa-plan-section { spacing: 3px; }
+.qa-plan-row { spacing: 8px; }
+.qa-plan-label { font-size: 0.85em; font-weight: bold; }
+.qa-plan-reset { font-size: 0.8em; opacity: 0.6; }
+.qa-bar { height: 16px; min-width: 8em; font-size: 0.75em; font-weight: bold; color: -st-accent-color; }
 .qa-bar-warn { color: #e5a50a; }
 .qa-bar-full { color: #e01b24; }
-.qa-plan-percent.qa-bar-warn, .qa-plan-percent.qa-bar-full { font-weight: bold; }
 
 /* Attachments */
 .qa-chips { spacing: 6px; }
@@ -225,3 +227,79 @@
   font-size: 0.9em;
   text-align: left;
 }
+
+.qa-review-bar {
+  spacing: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background-color: rgba(127, 127, 127, 0.1);
+  border: 1px solid rgba(127, 127, 127, 0.22);
+}
+.qa-review-row { spacing: 6px; }
+.qa-review-repo { font-weight: bold; max-width: 22em; }
+.qa-review-branch { max-width: 22em; }
+.qa-review-state { font-size: 0.85em; opacity: 0.75; padding: 0 4px; }
+.qa-review-message { font-size: 0.85em; opacity: 0.85; }
+.qa-review-error { color: #e5694a; opacity: 1; }
+.qa-review-start { font-weight: bold; }
+
+/* The "New chat" menu: rows with a title and a path under it */
+.qa-new-row { padding: 6px 8px; }
+
+/* Cards: MCP servers, plugins, skills, the setup notice */
+.qa-card {
+  spacing: 10px;
+  padding: 8px 10px;
+  margin-bottom: 4px;
+  border-radius: 10px;
+  background-color: rgba(127, 127, 127, 0.1);
+}
+.qa-card-text { spacing: 1px; }
+.qa-card-title { font-weight: bold; }
+.qa-card-subtitle { font-size: 0.85em; opacity: 0.65; }
+.qa-card-attention { border: 1px solid rgba(217, 119, 87, 0.6); background-color: rgba(217, 119, 87, 0.1); }
+.qa-dot { width: 9px; height: 9px; border-radius: 99px; background-color: rgba(127, 127, 127, 0.6); }
+.qa-dot-ok { background-color: #33d17a; }
+.qa-dot-warn { background-color: #e5a50a; }
+.qa-dot-bad { background-color: #e01b24; }
+.qa-chip.qa-primary { background-color: -st-accent-color; color: -st-accent-fg-color; }
+.qa-chip.qa-primary:hover, .qa-chip.qa-primary:focus { background-color: st-darken(-st-accent-color, 8%); }
+
+/* MCP servers, plugins and skills */
+.qa-manage { spacing: 6px; }
+.qa-manage-tabs { spacing: 6px; }
+.qa-manage-tabs .qa-chip:checked, .qa-scope .qa-chip:checked { background-color: -st-accent-color; color: -st-accent-fg-color; }
+.qa-manage-intro { font-size: 0.9em; opacity: 0.7; }
+.qa-manage-top { spacing: 6px; }
+.qa-form { spacing: 4px; padding: 10px 12px; }
+.qa-field-label { font-size: 0.85em; font-weight: bold; opacity: 0.7; margin-top: 4px; }
+.qa-manage-row { spacing: 6px; }
+.qa-manage-list { spacing: 2px; padding-right: 6px; }
+.qa-manage-heading { font-size: 0.85em; font-weight: bold; opacity: 0.6; padding: 8px 2px 4px 2px; }
+.qa-manage-status { padding: 6px 10px; border-radius: 8px; background-color: rgba(127, 127, 127, 0.14); }
+.qa-manage-working { background-color: rgba(53, 132, 228, 0.18); }
+.qa-manage-error { background-color: rgba(224, 27, 36, 0.18); }
+
+/* The welcome shown in a blank chat */
+.qa-welcome { spacing: 8px; padding: 16px 12px; }
+.qa-welcome-title { font-size: 1.15em; font-weight: bold; text-align: center; }
+.qa-welcome-text { text-align: center; opacity: 0.75; }
+.qa-welcome-tip { text-align: center; font-size: 0.85em; opacity: 0.55; }
+.qa-starters { spacing: 6px; }
+
+/* Tool calls: a row that opens to its details */
+.qa-tool-box { spacing: 2px; }
+.qa-tool-header { border-radius: 6px; padding: 2px 4px; }
+.qa-tool-header:hover, .qa-tool-header:focus { background-color: rgba(127, 127, 127, 0.14); }
+.qa-tool-chevron { opacity: 0.6; }
+.qa-tool-body { spacing: 0; margin: 2px 0 4px 22px; padding: 6px 8px; border-radius: 8px; background-color: rgba(127, 127, 127, 0.12); }
+.qa-code-line { font-family: monospace; font-size: 0.85em; }
+.qa-line-text, .qa-line-more { opacity: 0.7; font-family: inherit; }
+.qa-line-add { background-color: rgba(51, 209, 122, 0.18); }
+.qa-line-del { background-color: rgba(224, 27, 36, 0.18); }
+.qa-line-error { color: #e5534b; }
+.qa-todos { spacing: 2px; margin: 2px 0 4px 22px; }
+.qa-todo { font-size: 0.9em; }
+.qa-todo-completed { opacity: 0.55; }
+.qa-todo-in_progress { font-weight: bold; }
+.qa-permission-file { font-weight: bold; font-size: 0.9em; }

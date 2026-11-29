@@ -4,21 +4,24 @@ SRC         := src
 BUILD       := build
 INSTALL_DIR := $(HOME)/.local/share/gnome-shell/extensions/$(UUID)
 
-.PHONY: help schemas install install-pack uninstall enable disable pack test prefs logs docs-media clean
+.PHONY: help deps schemas install install-pack uninstall enable disable reload pack test prefs logs docs-media clean
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
 
+deps: ## Check what the extension needs (Claude Code, git, gh, …) and offer to install what is missing
+	tools/setup.sh
+
 schemas: ## Compile the settings schema
 	glib-compile-schemas $(SRC)/schemas
 
-install: schemas ## Link src/ into ~/.local/share/gnome-shell/extensions (log out and in to load changes)
+install: deps schemas ## Link src/ into ~/.local/share/gnome-shell/extensions (log out and in to load changes)
 	@mkdir -p $(dir $(INSTALL_DIR))
 	@if [ -e $(INSTALL_DIR) ] && [ ! -L $(INSTALL_DIR) ]; then \
 		echo "$(INSTALL_DIR) is a real folder, not a link; move it away first" >&2; exit 1; fi
 	ln -sfn $(CURDIR)/$(SRC) $(INSTALL_DIR)
 
-install-pack: pack ## Install a copy of the packed zip (for daily use: later edits to src/ don't reach the Shell)
+install-pack: deps pack ## Install a copy of the packed zip (for daily use: later edits to src/ don't reach the Shell)
 	@if [ -L $(INSTALL_DIR) ]; then rm $(INSTALL_DIR); fi
 	gnome-extensions install --force $(BUILD)/$(UUID).shell-extension.zip
 
@@ -30,6 +33,9 @@ enable: ## Enable the extension
 
 disable: ## Disable the extension
 	gnome-extensions disable $(UUID)
+
+reload: schemas ## Load the changed code into the running Shell (no logout); the extension must be enabled
+	gsettings --schemadir $(SRC)/schemas set org.gnome.shell.extensions.claude-quick-ask reload-request $$(date +%s)
 
 pack: schemas ## Build a zip for extensions.gnome.org or another machine
 	@mkdir -p $(BUILD)

@@ -1,0 +1,44 @@
+import {itemsFromTranscript, projectDirName, transcriptTitle} from '../src/lib/claude/sessions.js';
+import {equal, ok} from './assert.js';
+
+const line = o => JSON.stringify(o);
+const transcript = [
+    line({type: 'user', message: {role: 'user', content: [
+        {type: 'text', text: '<ide_opened_file>x</ide_opened_file>'}, {type: 'text', text: 'why is it tracked?'}]}}),
+    line({type: 'assistant', message: {content: [{type: 'thinking', thinking: ''}, {type: 'text', text: 'Because '}]}}),
+    line({type: 'assistant', message: {content: [{type: 'text', text: 'it is source.'},
+        {type: 'tool_use', id: 't1', name: 'Bash', input: {command: 'git ls-files'}}]}}),
+    line({type: 'user', message: {role: 'user', content: [{type: 'tool_result', tool_use_id: 't1', is_error: true, content: 'x'}]}}),
+    line({type: 'user', isSidechain: true, message: {role: 'user', content: 'subagent talk'}}),
+    line({type: 'user', origin: {kind: 'peer'}, message: {role: 'user', content: 'hand-back report'}}),
+    line({type: 'user', message: {role: 'user', content: 'and again?'}}),
+    line({type: 'assistant', message: {content: [{type: 'text', text: 'Yes.'}]}}),
+    line({type: 'ai-title', aiTitle: 'Tracked files'}),
+    '{"type": "assistant", "mess', // cut off
+].join('\n');
+
+export function foldersAreNamedTheWayClaudeCodeDoes() {
+    equal(projectDirName('/home/majid/Documents/Learning/claude-quick-ask'), '-home-majid-Documents-Learning-claude-quick-ask', 'path');
+    equal(projectDirName('/home/a.b/my_proj'), '-home-a-b-my-proj', 'dots and underscores');
+}
+
+export function turnsATranscriptIntoChatItems() {
+    const items = itemsFromTranscript(transcript);
+    equal(items.map(i => i.kind), ['user', 'text', 'tool', 'end', 'user', 'text', 'end'], 'sequence');
+    equal(items[0].text, 'why is it tracked?', 'IDE wrapper text dropped');
+    equal(items[1].text, 'Because it is source.', 'streamed pieces joined');
+    equal([items[2].name, items[2].detail, items[2].state], ['Bash', 'git ls-files', 'error'], 'tool and its outcome');
+    ok(!items.some(i => i.text === 'subagent talk' || i.text === 'hand-back report'), 'subagents and peers left out');
+}
+
+export function titlesPreferTheSessionsOwnName() {
+    equal(transcriptTitle(transcript), 'Tracked files', 'ai title');
+    equal(transcriptTitle(transcript.replace('ai-title', 'nothing')), 'why is it tracked?', 'first prompt');
+    equal(transcriptTitle(''), '', 'empty');
+}
+
+export function commandWrappersAreNotPrompts() {
+    const wrapped = JSON.stringify({type: 'user', message: {role: 'user', content: '<command-name>/usage</command-name>'}});
+    equal(transcriptTitle(wrapped), '', 'a slash-command record names nothing');
+    equal(itemsFromTranscript(wrapped), [], 'and is not a message');
+}

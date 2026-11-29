@@ -22,6 +22,7 @@ if [ "${QA_NESTED_INNER:-}" != 1 ]; then
     # Start again in a clean environment: variables from sandboxes such as the
     # VS Code snap (GTK_PATH, GSETTINGS_SCHEMA_DIR, …) make the nested Shell crash.
     DATA=$(mktemp -d)
+    # Its own cache too (reload copies and review copies go there), so nothing is left in yours.
     # Its own runtime folder too: GNOME Shell keeps a crash marker there
     # (gnome-shell-disable-extensions) for its first 60 s. Killed sooner in the
     # real folder, the nested Shell leaves the marker behind, and the real
@@ -34,7 +35,7 @@ if [ "${QA_NESTED_INNER:-}" != 1 ]; then
     glib-compile-schemas "$ROOT/src/schemas"
     status=0
     env -i HOME="$HOME" USER="${USER:-}" LANG=C.UTF-8 PATH="/usr/local/bin:/usr/bin:/bin:$HOME/.local/bin" \
-        XDG_RUNTIME_DIR="$RUNTIME" XDG_DATA_HOME="$DATA" GSETTINGS_BACKEND=memory QA_NESTED_INNER=1 \
+        XDG_RUNTIME_DIR="$RUNTIME" XDG_DATA_HOME="$DATA" XDG_CACHE_HOME="$DATA/cache" GSETTINGS_BACKEND=memory QA_NESTED_INNER=1 \
         dbus-run-session -- "$0" "$@" 2>>"$ROOT/build/nested-shell.log" || status=$?
     rm -rf "$DATA" "$RUNTIME"
     exit $status

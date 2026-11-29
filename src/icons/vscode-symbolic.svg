@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Open in VS Code: code brackets and a slash. Filled shapes only, so the Shell can recolour it. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <path fill="#2e3436" d="M3.03 8.53L1.97 7.47l3.2-3.2 1.06 1.06z"/>
+  <path fill="#2e3436" d="M3.03 7.47L1.97 8.53l3.2 3.2 1.06-1.06z"/>
+  <path fill="#2e3436" d="M12.97 8.53l1.06-1.06-3.2-3.2-1.06 1.06z"/>
+  <path fill="#2e3436" d="M12.97 7.47l1.06 1.06-3.2 3.2-1.06-1.06z"/>
+  <path fill="#2e3436" d="M9.882 2.946L8.718 2.655 6.118 13.055l1.164.291z"/>
+</svg>

@@ -11,9 +11,6 @@ import {formatTurnUsage} from './format.js';
 import {highlightMentions, parseMarkdown} from './markdown.js';
 import {ChipRow, attachmentChip, chipButton, setTooltip, wrappedLabel} from './widgets.js';
 
-const EMPTY_TEXT = 'Ask a question or give Claude a task.\n' +
-    'It can read files and run commands such as git, gh and docker in the working folder.';
-
 const TOOL_STATES = {
     running: 'Grey dot: still running.',
     done: 'Green dot: finished.',
@@ -59,6 +56,38 @@ export class ChatView {
         this.clear();
     }
 
+    /**
+     * What a blank chat shows until the first message: {title, text, tip, starters: [{label, prompt}]}.
+     * Chats of different kinds start differently. `onStarter(prompt)` is called when a starter is clicked.
+     */
+    setWelcome(welcome, onStarter) {
+        const key = JSON.stringify(welcome);
+        this._welcome = welcome;
+        this._onStarter = onStarter;
+        if (this._empty && this._welcomeKey !== key)
+            this._fillWelcome();
+        this._welcomeKey = key;
+    }
+
+    _fillWelcome() {
+        this._empty.destroy_all_children();
+        const {title, text, tip, starters = []} = this._welcome;
+        this._empty.add_child(wrappedLabel(title, 'qa-welcome-title'));
+        this._empty.add_child(wrappedLabel(text, 'qa-welcome-text'));
+        if (starters.length > 0) {
+            const row = new St.BoxLayout({style_class: 'qa-starters', x_align: Clutter.ActorAlign.CENTER});
+            for (const {label, prompt} of starters) {
+                const chip = chipButton(label, () => this._onStarter?.(prompt),
+                    'Puts this in the message box. Edit it if you like, then press Enter to send.');
+                chip.label = label;
+                row.add_child(chip);
+            }
+            this._empty.add_child(row);
+        }
+        if (tip)
+            this._empty.add_child(wrappedLabel(tip, 'qa-welcome-tip'));
+    }
+
     clear() {
         this._box.destroy_all_children();
         this._dirty.clear();
@@ -72,7 +101,9 @@ export class ChatView {
         this._status = new St.Label({style_class: 'qa-status', visible: false});
         this._box.add_child(this._status);
 
-        this._empty = wrappedLabel(EMPTY_TEXT, 'qa-empty');
+        this._empty = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style_class: 'qa-welcome', x_expand: true});
+        if (this._welcome)
+            this._fillWelcome();
         this._box.insert_child_below(this._empty, this._status);
     }
 
@@ -122,16 +153,16 @@ export class ChatView {
         this.setStatus(null);
     }
 
-    addTool({id, name, detail}) {
+    // Claude Code panel style: one line per tool call (dot, name, summary); when there is more to see
+    // (the command, the lines an edit changes, the output) a click on the line opens it.
+    addTool({id, name, detail, body = [], todos = null, result = []}) {
+        const box = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style_class: 'qa-tool-box', x_expand: true});
         const row = new St.BoxLayout({style_class: 'qa-tool', x_expand: true});
+        const chevron = new St.Icon({icon_name: 'pan-end-symbolic', icon_size: 12, style_class: 'qa-tool-chevron',
+            y_align: Clutter.ActorAlign.CENTER});
         const dot = new St.Label({text: '●', style_class: 'qa-tool-dot', y_align: Clutter.ActorAlign.CENTER});
+        row.add_child(chevron);
         row.add_child(dot);
-        setTooltip(row, () => {
-            const state = dot.has_style_class_name('qa-tool-error') ? 'error'
-                : dot.has_style_class_name('qa-tool-done') ? 'done' : 'running';
-            const call = detail ? `${name}: ${detail}` : name;
-            return `${call}\nA tool Claude Code used. ${TOOL_STATES[state]}`;
-        });
         row.add_child(new St.Label({text: name, style_class: 'qa-tool-name', y_align: Clutter.ActorAlign.CENTER}));
         if (detail) {
             const label = new St.Label({
@@ -140,10 +171,50 @@ export class ChatView {
             label.clutter_text.ellipsize = Pango.EllipsizeMode.END;
             row.add_child(label);
         }
-        this._tools.set(id, dot);
-        this._add(row);
+        const header = new St.Button({child: row, style_class: 'qa-tool-header', x_expand: true, can_focus: true});
+        setTooltip(header, () => {
+            const state = dot.has_style_class_name('qa-tool-error') ? 'error'
+                : dot.has_style_class_name('qa-tool-done') ? 'done' : 'running';
+            const call = detail ? `${name}: ${detail}` : name;
+            const more = tool.lines.length > 0 ? (tool.details.visible ? 'Click to hide the details.' : 'Click to see the details.') : '';
+            return `${call}\nA tool Claude Code used. ${TOOL_STATES[state]} ${more}`.trim();
+        });
+        box.add_child(header);
+
+        const details = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style_class: 'qa-tool-body', x_expand: true});
+        details.hide();
+        box.add_child(details);
+        const tool = {dot, details, chevron, body, lines: []};
+        header.connect('clicked', () => {
+            if (tool.lines.length === 0)
+                return;
+            details.visible = !details.visible;
+            chevron.icon_name = details.visible ? 'pan-down-symbolic' : 'pan-end-symbolic';
+        });
+        this._tools.set(id, tool);
+        this._fillTool(tool, result);
+
+        if (todos) {
+            const list = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style_class: 'qa-todos', x_expand: true});
+            for (const {text, status} of todos) {
+                const mark = {completed: '☑', in_progress: '▶'}[status] ?? '☐';
+                list.add_child(wrappedLabel(`${mark}  ${text}`, `qa-todo qa-todo-${status}`));
+            }
+            box.add_child(list);
+        }
+        this._add(box);
         this._text = null;
         this.setStatus('Working');
+    }
+
+    // The tool's details: its own lines, then its output.
+    _fillTool(tool, result) {
+        tool.lines = [...tool.body, ...result];
+        tool.details.destroy_all_children();
+        for (const line of tool.lines)
+            tool.details.add_child(codeLine(line));
+        // Only something that can be opened shows the arrow.
+        tool.chevron.opacity = tool.lines.length > 0 ? 255 : 0;
     }
 
     /**
@@ -151,14 +222,23 @@ export class ChatView {
      * Allow and Deny buttons; without it (an answered or expired request) it
      * only shows the outcome.
      */
-    addPermission({id, tool, detail, state}, onDecide) {
+    addPermission({id, tool, detail, body = [], state}, onDecide) {
         const box = new St.BoxLayout({
             orientation: Clutter.Orientation.VERTICAL, style_class: 'qa-permission', x_expand: true,
         });
         const title = wrappedLabel('', 'qa-permission-title');
         box.add_child(title);
-        if (detail)
+        // An edit shows the lines it changes; anything else shows what Claude wants to run or open.
+        if (body.some(line => line.kind === 'add' || line.kind === 'del')) {
+            if (detail)
+                box.add_child(wrappedLabel(detail, 'qa-permission-file'));
+            const changes = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style_class: 'qa-tool-body', x_expand: true});
+            for (const line of body)
+                changes.add_child(codeLine(line));
+            box.add_child(changes);
+        } else if (detail) {
             box.add_child(wrappedLabel(detail, 'qa-permission-detail'));
+        }
         const buttons = new St.BoxLayout({style_class: 'qa-permission-buttons'});
         if (onDecide) {
             const allow = chipButton('Allow', () => onDecide(true),
@@ -176,6 +256,27 @@ export class ChatView {
             'itself. Change the mode with the chip in the toolbar.');
         this._permissions.set(id, {box, title, buttons, tool});
         this._showPermission(id, state);
+        this._add(box);
+        this._text = null;
+    }
+
+    /**
+     * A note with a button for each of `actions` ({label, tooltip, run}), such as the ways to
+     * sign in. Not part of the saved conversation. `run` may return a promise; a failure shows below.
+     */
+    addActions(text, actions) {
+        const box = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style_class: 'qa-card qa-card-attention', x_expand: true});
+        box.add_child(wrappedLabel(text, 'qa-card-title'));
+        const buttons = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style_class: 'qa-actions'});
+        for (const {label, tooltip, run} of actions) {
+            const button = chipButton(label, () => {
+                Promise.resolve().then(run).catch(e => this.addNotice(`${label} failed: ${e.message}`, 'error'));
+            }, tooltip);
+            button.label = label;
+            button.x_align = Clutter.ActorAlign.START;
+            buttons.add_child(button);
+        }
+        box.add_child(buttons);
         this._add(box);
         this._text = null;
     }
@@ -198,10 +299,13 @@ export class ChatView {
             row.buttons.destroy();
     }
 
-    finishTool(id, isError) {
-        const dot = this._tools.get(id);
-        if (dot)
-            dot.add_style_class_name(isError ? 'qa-tool-error' : 'qa-tool-done');
+    /** Marks a tool call as finished (or failed) and adds its output to the details. */
+    finishTool(id, isError, output = []) {
+        const tool = this._tools.get(id);
+        if (!tool)
+            return;
+        tool.dot.add_style_class_name(isError ? 'qa-tool-error' : 'qa-tool-done');
+        this._fillTool(tool, output);
     }
 
     /** Shows a pulsing status line at the bottom, or hides it with null. */
@@ -329,4 +433,11 @@ export class ChatView {
                 label.clutter_text.set_markup(content);
         });
     }
+}
+
+// One line of a tool's details: a command, a removed or added line, or output.
+function codeLine({kind, text}) {
+    const mark = {add: '+ ', del: '- '}[kind] ?? '';
+    const label = wrappedLabel(`${mark}${text}`, `qa-code-line qa-line-${kind}`);
+    return label;
 }

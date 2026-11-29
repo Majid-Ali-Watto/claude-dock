@@ -1,6 +1,7 @@
 // The list of chats shown in place of the conversation when the title in the
 // header is clicked: running and past chats, newest first, with a search box
-// and a rename button on each row.
+// and a rename button on each row. Below them are the sessions Claude Code has
+// for the same folders (made in VS Code or the terminal) that aren't chats here yet.
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import Pango from 'gi://Pango';
@@ -9,8 +10,12 @@ import St from 'gi://St';
 import {iconButton, setTooltip} from './widgets.js';
 
 export class ChatList {
-    constructor({onSelect, onDelete, onRename}) {
+    constructor({onSelect, onSelectSession, onDelete, onRename, onOpenInVSCode, vscodeIcon}) {
         this._onSelect = onSelect;
+        this._onSelectSession = onSelectSession;
+        this._sessions = [];
+        this._onOpenInVSCode = onOpenInVSCode;
+        this._vscodeIcon = vscodeIcon;
         this._onDelete = onDelete;
         this._onRename = onRename;
         this._chats = [];
@@ -38,17 +43,22 @@ export class ChatList {
         this._search.clutter_text.connect('text-changed', () => this._render());
         this._search.clutter_text.connect('activate', () => {
             const [first] = this._matches();
+            const [firstSession] = this._sessionMatches();
             if (first)
                 this._onSelect(first);
+            else if (firstSession)
+                this._onSelectSession(firstSession);
         });
         this.actor = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, x_expand: true, y_expand: true});
         this.actor.add_child(this._search);
         this.actor.add_child(scroll);
     }
 
-    update(chats, activeId) {
+    /** `sessions` are Claude Code's, as {id, cwd, title, updated}: see sessions.js. */
+    update(chats, activeId, sessions = this._sessions) {
         this._chats = chats;
         this._activeId = activeId;
+        this._sessions = sessions;
         this._render();
     }
 
@@ -67,10 +77,16 @@ export class ChatList {
                 c.draft.toLowerCase().includes(query));
     }
 
+    _sessionMatches() {
+        const query = this._search.get_text().trim().toLowerCase();
+        return this._sessions.filter(s => !query || s.title.toLowerCase().includes(query));
+    }
+
     _render() {
         this._box.destroy_all_children();
         const shown = this._matches();
-        if (shown.length === 0) {
+        const sessions = this._sessionMatches();
+        if (shown.length === 0 && sessions.length === 0) {
             const searching = this._search.get_text().trim() !== '';
             this._box.add_child(new St.Label({
                 text: searching ? 'No chat matches.' : 'No chats yet.', style_class: 'qa-empty',
@@ -79,6 +95,33 @@ export class ChatList {
         }
         for (const chat of shown)
             this._box.add_child(this._row(chat, chat.id === this._activeId));
+        if (sessions.length > 0) {
+            const heading = new St.Label({text: 'From Claude Code (VS Code, terminal)', style_class: 'qa-manage-heading'});
+            setTooltip(heading, 'Conversations Claude Code has for the folders you use here. Open one to read it ' +
+                'and carry on; it stays the same session, so VS Code and the terminal keep seeing it.');
+            this._box.add_child(heading);
+            for (const session of sessions)
+                this._box.add_child(this._sessionRow(session));
+        }
+    }
+
+    _sessionRow(session) {
+        const content = new St.BoxLayout({style_class: 'qa-list-content', x_expand: true});
+        const title = new St.Label({text: session.title, x_expand: true, y_align: Clutter.ActorAlign.CENTER});
+        title.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        content.add_child(title);
+        content.add_child(new St.Label({
+            text: GLib.path_get_basename(session.cwd), style_class: 'qa-list-time', y_align: Clutter.ActorAlign.CENTER,
+        }));
+        content.add_child(new St.Label({
+            text: relativeTime(session.updated), style_class: 'qa-list-time', y_align: Clutter.ActorAlign.CENTER,
+        }));
+        const open = new St.Button({style_class: 'qa-list-open', child: content, x_expand: true, can_focus: true});
+        open.connect('clicked', () => this._onSelectSession(session));
+        setTooltip(open, `${session.title}\nFolder: ${session.cwd}\nOpen this Claude Code conversation here and continue it.`);
+        const row = new St.BoxLayout({style_class: 'qa-list-row', x_expand: true});
+        row.add_child(open);
+        return row;
     }
 
     // Swaps the row's title for a text box; Enter keeps the new name, Escape or leaving cancels.
@@ -139,6 +182,12 @@ export class ChatList {
 
         row.add_child(iconButton('document-edit-symbolic', 'Rename chat', () => this._startRename(chat, row, open),
             'qa-row-button', 'Rename this chat'));
+
+        const vscode = iconButton('text-x-generic-symbolic', 'Open in VS Code', () => this._onOpenInVSCode(chat),
+            'qa-row-button', 'Continue this chat in VS Code: its folder opens there and its session resumes in ' +
+            'the Claude panel. If Claude is still working in it, it is interrupted first (nothing is lost).');
+        vscode.child.gicon = this._vscodeIcon;
+        row.add_child(vscode);
 
         const remove = new St.Button({
             style_class: 'qa-icon-button',

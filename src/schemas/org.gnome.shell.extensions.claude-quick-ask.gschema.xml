@@ -45,6 +45,16 @@
       <summary>Quick questions</summary>
       <description>Send messages without Claude Code's tools, MCP servers and skills: much smaller requests, but Claude can't read files or run commands.</description>
     </key>
+    <key name="claude-command" type="s">
+      <default>''</default>
+      <summary>Command that starts Claude Code</summary>
+      <description>Empty looks for `claude` on the Shell's PATH, in the usual install folders and in your shell's PATH. Set it when Claude Code is somewhere else or runs through a wrapper, for example `/opt/tools/claude` or `distrobox enter dev -- claude`.</description>
+    </key>
+    <key name="reload-request" type="u">
+      <default>0</default>
+      <summary>Reload the extension's code</summary>
+      <description>Changing this value makes the running extension load its code again from disk. Used by Settings, /reload and `make reload`; no need to set it by hand.</description>
+    </key>
     <key name="working-directory" type="s">
       <default>''</default>
       <summary>Folder Claude Code runs in</summary>

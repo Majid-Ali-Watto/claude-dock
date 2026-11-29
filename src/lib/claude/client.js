@@ -13,9 +13,38 @@
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 
+import {findClaude} from './locate.js';
+import {describePermission, describeTool, resultBody, todosOf, toolBody} from './tools.js';
+
 const noop = () => {};
 
+const SIGINT = 2;
+// After Ctrl+C, how long Claude Code gets to save its session and exit before it is killed.
+const STOP_GRACE_SECONDS = 4;
+
 export class ClaudeClient {
+    /** `settings` supplies the "claude-command" key (see locate.js). */
+    constructor(settings = null) {
+        this._settings = settings;
+        this._command = null; // {setting, argv} once found
+    }
+
+    /**
+     * The command that starts Claude Code, as an argv array. Remembered until the
+     * setting changes; a failed search is not, so installing it needs no restart.
+     * Pass `fresh` to look again.
+     */
+    async command({fresh = false} = {}) {
+        // A key added by a newer version isn't in the schema a running Shell loaded: treat it as unset.
+        const setting = this._settings?.settings_schema.has_key('claude-command')
+            ? this._settings.get_string('claude-command') : '';
+        if (fresh || this._command?.setting !== setting)
+            this._command = null;
+        if (!this._command)
+            this._command = {setting, argv: await findClaude(setting)};
+        return this._command.argv;
+    }
+
     /**
      * Runs one request. `content` is the user message as API content blocks
      * (text and images); `addDirs` are extra folders Claude may read. `resume` is the session ID of an earlier request to
@@ -23,12 +52,12 @@ export class ClaudeClient {
      * Callbacks:
      *   onInit({sessionId, model, slashCommands, skills, terminalCommands}) once the CLI has started the session,
      *   onText(chunk) for each piece of reply text,
-     *   onToolUse({id, name, detail}) when Claude starts using a tool,
-     *   onToolResult(id, isError) when that tool finishes,
+     *   onToolUse({id, name, detail, body, todos}) when Claude starts using a tool (see tools.js),
+     *   onToolResult(id, isError, output) when that tool finishes; `output` is the lines worth showing,
      *   onStatus(text|null) while Claude Code compacts the conversation,
      *   onCompact({trigger, preTokens, postTokens}) after it has,
      *   onRateLimit(info) with the plan's usage windows (rate_limit_event),
-     *   onPermission({tool, detail}) → Promise<{allow}> when Claude asks to use a tool the
+     *   onPermission({tool, detail, body}) → Promise<{allow}> when Claude asks to use a tool the
      *     permission mode doesn't allow by itself. Without it, such requests are denied.
      * Callbacks are optional. `persist: false` doesn't save the session.
      * `quick` runs without tools, MCP servers or skills (much smaller
@@ -36,7 +65,8 @@ export class ClaudeClient {
      * Empty `model` or `effort` leaves the choice to Claude Code's settings.
      * Resolves to {stopReason, denied, usage}, where `denied` lists the tools
      * the permission mode blocked and `usage` is described at usageFromResult. Rejects on launch, CLI or API errors.
-     * Cancelling `cancellable` stops the CLI and rejects with
+     * Cancelling `cancellable` interrupts the CLI (Ctrl+C, so it saves the session and
+     * the conversation can be resumed), waits until it has exited, and rejects with
      * Gio.IOErrorEnum.CANCELLED.
      */
     async ask({model, effort, permissionMode, workingDirectory, appendSystemPrompt, resume,
@@ -46,7 +76,7 @@ export class ClaudeClient {
         // Without tools (quick mode) there is nothing to approve.
         const askUser = onPermission !== null && !quick;
         const argv = [
-            findClaude(), '-p',
+            ...await this.command(), '-p',
             '--input-format', 'stream-json',
             '--output-format', 'stream-json',
             '--verbose', // required by stream-json in print mode
@@ -82,7 +112,15 @@ export class ClaudeClient {
         });
         launcher.set_cwd(workingDirectory || GLib.get_home_dir());
         const proc = launcher.spawnv(argv);
-        const cancelId = cancellable?.connect(() => proc.force_exit()) ?? 0;
+        let killTimerId = 0;
+        const cancelId = cancellable?.connect(() => {
+            proc.send_signal(SIGINT);
+            killTimerId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, STOP_GRACE_SECONDS, () => {
+                killTimerId = 0;
+                proc.force_exit();
+                return GLib.SOURCE_REMOVE;
+            });
+        }) ?? 0;
 
         // Write the message, one write at a time. Closing stdin tells the CLI
         // there is no more, so it stays open while it may still need answers.
@@ -122,6 +160,7 @@ export class ClaudeClient {
             // Replies are streamed, except slash-command output, which only
             // arrives as a whole assistant message.
             const streamed = new Set();
+            const toolNames = new Map(); // tool_use id → tool name, to know what its result is worth
             for (;;) {
                 const line = await readLine(lines, cancellable);
                 if (line === null)
@@ -170,18 +209,24 @@ export class ClaudeClient {
                         if (block.type === 'text' && unstreamed && block.text) {
                             onText(wroteText ? `\n\n${block.text}` : block.text);
                             wroteText = true;
-                        } else if (block.type === 'tool_use')
-                            onToolUse({id: block.id, name: block.name, detail: describeTool(block)});
+                        } else if (block.type === 'tool_use') {
+                            toolNames.set(block.id, block.name);
+                            onToolUse({id: block.id, name: block.name, detail: describeTool(block),
+                                body: toolBody(block.name, block.input), todos: todosOf(block.name, block.input)});
+                        }
                     }
                 } else if (msg.type === 'user' && !msg.parent_tool_use_id &&
                            Array.isArray(msg.message?.content)) {
                     for (const block of msg.message.content) {
-                        if (block.type === 'tool_result')
-                            onToolResult(block.tool_use_id, block.is_error === true);
+                        if (block.type === 'tool_result') {
+                            const name = toolNames.get(block.tool_use_id) ?? '';
+                            onToolResult(block.tool_use_id, block.is_error === true,
+                                resultBody(name, block.is_error === true, block.content));
+                        }
                     }
                 } else if (msg.type === 'control_request' && msg.request?.subtype === 'can_use_tool') {
                     const {tool_name: tool, input = {}} = msg.request;
-                    Promise.resolve(onPermission({tool, detail: describePermission(tool, input)}))
+                    Promise.resolve(onPermission({tool, detail: describePermission(tool, input), body: toolBody(tool, input)}))
                         .catch(() => ({allow: false}))
                         .then(({allow}) => send({
                             type: 'control_response',
@@ -206,10 +251,19 @@ export class ClaudeClient {
             const denied = [...new Set((result.permission_denials ?? []).map(d => d.tool_name))];
             return {stopReason, denied, usage: usageFromResult(result, model)};
         } finally {
+            const interrupted = cancellable?.is_cancelled() ?? false;
             if (cancelId)
                 cancellable.disconnect(cancelId);
+            if (interrupted) {
+                // Keep reading open until it exits: it still writes its last message, and
+                // while it lives the session must not be resumed by anything else.
+                await waitForExit(proc);
+            } else {
+                proc.force_exit(); // no-op if it already exited
+            }
+            if (killTimerId)
+                GLib.source_remove(killTimerId);
             lines.close(null);
-            proc.force_exit(); // no-op if it already exited
             if (askUser)
                 closeStdin();
             // A process Claude started may still hold stderr open.
@@ -245,29 +299,15 @@ export function usageFromResult(result, model = '') {
     };
 }
 
-// What the user is asked to approve. Shown in full (up to a limit) because
-// the user is deciding on exactly this: a command, a path, or the raw input.
-function describePermission(tool, input) {
-    const detail = input.command ?? input.file_path ?? input.url ?? input.path ??
-        (Object.keys(input).length > 0 ? JSON.stringify(input) : '');
-    const text = String(detail);
-    return text.length > 800 ? `${text.slice(0, 800)}…` : text;
-}
-
-function describeTool({input}) {
-    const detail = input?.description ?? input?.command ?? input?.file_path ??
-        input?.pattern ?? input?.url ?? '';
-    return String(detail).split('\n')[0].slice(0, 200);
-}
-
-// GNOME Shell's PATH often lacks ~/.local/bin, where the native installer
-// puts the CLI.
-export function findClaude() {
-    const path = GLib.find_program_in_path('claude') ??
-        GLib.build_filenamev([GLib.get_home_dir(), '.local', 'bin', 'claude']);
-    if (!GLib.file_test(path, GLib.FileTest.IS_EXECUTABLE))
-        throw new Error('Claude Code CLI not found. Install it and run `claude` once to sign in.');
-    return path;
+function waitForExit(proc) {
+    return new Promise(resolve => {
+        proc.wait_async(null, (p, res) => {
+            try {
+                p.wait_finish(res);
+            } catch {} // already reaped
+            resolve();
+        });
+    });
 }
 
 function writeLine(stream, text, cancellable) {

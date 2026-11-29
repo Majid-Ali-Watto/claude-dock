@@ -11,6 +11,22 @@ export default class ClaudeQuickAskPreferences extends ExtensionPreferences {
         const settings = this.getSettings();
         const page = new Adw.PreferencesPage();
 
+        const cliGroup = new Adw.PreferencesGroup({
+            title: 'Claude Code',
+            description: 'The extension runs the Claude Code CLI. It finds `claude` on its own (PATH, the usual ' +
+                'install folders for the native installer, npm, nvm, Homebrew, … and your shell\'s PATH). ' +
+                'Type /setup in the popup to check the installation or install it.',
+        });
+        const commandRow = new Adw.EntryRow({
+            title: 'Claude command (empty = find it automatically)',
+            tooltip_text: 'Use when Claude Code is somewhere the search doesn\'t look, or runs through a wrapper: ' +
+                'a path such as /opt/tools/claude, or a command such as `distrobox enter dev -- claude`. ' +
+                'It is run as written, followed by the extension\'s arguments.',
+        });
+        settings.bind('claude-command', commandRow, 'text', Gio.SettingsBindFlags.DEFAULT);
+        cliGroup.add(commandRow);
+        page.add(cliGroup);
+
         const modelGroup = new Adw.PreferencesGroup({
             title: 'Model',
             description: 'Requests go through the Claude Code CLI, signed in with the same account as ' +
@@ -53,7 +69,68 @@ export default class ClaudeQuickAskPreferences extends ExtensionPreferences {
         agentGroup.add(folderRow);
         page.add(agentGroup);
 
+        page.add(this._extensionGroup(settings));
         window.add(page);
+    }
+
+    // Turning the extension off and on, and reloading its code after edits.
+    _extensionGroup(settings) {
+        const shell = new Gio.Settings({schema_id: 'org.gnome.shell'});
+        const group = new Adw.PreferencesGroup({
+            title: 'Extension',
+            description: 'Turn Claude Quick Ask off and on, or load its code again after editing it.',
+        });
+
+        // On means: listed as enabled, not listed as disabled, and user extensions not switched off.
+        const isOn = () => shell.get_strv('enabled-extensions').includes(this.uuid) &&
+            !shell.get_strv('disabled-extensions').includes(this.uuid) &&
+            !shell.get_boolean('disable-user-extensions');
+        const onRow = new Adw.SwitchRow({
+            title: 'Extension enabled',
+            subtitle: 'Off removes the panel button and the shortcuts and stops running chats (they can be ' +
+                'resumed). Your chats and settings are kept.',
+            tooltip_text: 'The same as the switch in the Extensions app, or `gnome-extensions enable|disable`.',
+            active: isOn(),
+        });
+        const reloadRow = new Adw.ActionRow({
+            title: 'Reload the code',
+            subtitle: 'Loads the extension\'s files again without logging out (also /reload in the popup, ' +
+                'or `make reload`). Running chats are stopped. Changes to the settings schema and ' +
+                'metadata.json still need the extension turned off and on, or a new login.',
+            tooltip_text: 'For development: after editing the extension\'s files, this makes the running ' +
+                'Shell use them. It does nothing while the extension is off.',
+        });
+        const reloadButton = new Gtk.Button({label: 'Reload now', valign: Gtk.Align.CENTER});
+        reloadButton.connect('clicked', () => settings.set_uint('reload-request', settings.get_uint('reload-request') + 1));
+        reloadRow.add_suffix(reloadButton);
+        reloadRow.activatable_widget = reloadButton;
+
+        let changing = false;
+        const refresh = () => {
+            changing = true;
+            onRow.active = isOn();
+            changing = false;
+            reloadRow.sensitive = onRow.active;
+        };
+        onRow.connect('notify::active', () => {
+            if (changing)
+                return;
+            // gnome-extensions asks the Shell, which updates enabled-extensions (and so this switch).
+            try {
+                Gio.Subprocess.new(['gnome-extensions', onRow.active ? 'enable' : 'disable', this.uuid],
+                    Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE);
+            } catch (e) {
+                console.error(`Could not run gnome-extensions: ${e.message}`);
+                refresh();
+            }
+            reloadRow.sensitive = onRow.active;
+        });
+        for (const key of ['enabled-extensions', 'disabled-extensions', 'disable-user-extensions'])
+            shell.connect(`changed::${key}`, refresh);
+        reloadRow.sensitive = onRow.active;
+        group.add(onRow);
+        group.add(reloadRow);
+        return group;
     }
 }
 

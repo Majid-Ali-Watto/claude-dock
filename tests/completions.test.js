@@ -32,16 +32,33 @@ export async function fileMentions() {
     equal(folder.text, '@src/', 'folders keep the cursor inside');
 }
 
+// A temporary folder for a test, removed when the test ends (see removeTempFolder).
+function tempFolder() {
+    return GLib.dir_make_tmp('qa-test-XXXXXX');
+}
+
+function removeTempFolder(dir) {
+    GLib.spawn_sync(null, ['rm', '-rf', '--', dir], null, GLib.SpawnFlags.SEARCH_PATH, null);
+}
+
 export async function mentionedPathsResolveExistingFiles() {
-    const dir = GLib.dir_make_tmp('qa-test-XXXXXX');
-    GLib.file_set_contents(`${dir}/a.txt`, 'x');
-    equal(await mentionedPaths('read @a.txt, then @missing.txt', dir), [`${dir}/a.txt`], 'paths');
-    equal(await mentionedPaths(`see @${dir}/a.txt`, dir), [`${dir}/a.txt`], 'absolute path inside');
+    const dir = tempFolder();
+    try {
+        GLib.file_set_contents(`${dir}/a.txt`, 'x');
+        equal(await mentionedPaths('read @a.txt, then @missing.txt', dir), [`${dir}/a.txt`], 'paths');
+        equal(await mentionedPaths(`see @${dir}/a.txt`, dir), [`${dir}/a.txt`], 'absolute path inside');
+    } finally {
+        removeTempFolder(dir);
+    }
 }
 
 export async function mentionedPathsStayInsideTheFolder() {
-    const dir = GLib.dir_make_tmp('qa-test-XXXXXX');
-    GLib.mkdir_with_parents(`${dir}/work`, 0o700);
-    GLib.file_set_contents(`${dir}/secret.txt`, 'x');
-    equal(await mentionedPaths('@../secret.txt @/etc/hostname @~/', `${dir}/work`), [], 'outside paths ignored');
+    const dir = tempFolder();
+    try {
+        GLib.mkdir_with_parents(`${dir}/work`, 0o700);
+        GLib.file_set_contents(`${dir}/secret.txt`, 'x');
+        equal(await mentionedPaths('@../secret.txt @/etc/hostname @~/', `${dir}/work`), [], 'outside paths ignored');
+    } finally {
+        removeTempFolder(dir);
+    }
 }

@@ -13,11 +13,18 @@ export class ChatHistory {
         this._dir = dir;
         this._saving = false;
         this._pending = null;
+        this._savedWaiters = [];
+    }
+
+    /** Resolves when every save made so far has been written. */
+    whenSaved() {
+        return this._saving ? new Promise(resolve => this._savedWaiters.push(resolve)) : Promise.resolve();
     }
 
     /**
-     * Resolves to {chats, cliCommands}: saved chat records (newest first) and
-     * the slash commands Claude Code last reported, or null.
+     * Resolves to {chats, cliCommands, folders, reviewRepo}: saved chat records (newest first),
+     * the slash commands Claude Code last reported (or null), the folders the user picked and
+     * the repository last reviewed (or null).
      */
     async load() {
         try {
@@ -35,20 +42,22 @@ export class ChatHistory {
             return {
                 chats: Array.isArray(data.chats) ? data.chats : [],
                 cliCommands: data.cliCommands ?? null,
+                folders: Array.isArray(data.folders) ? data.folders : null,
+                reviewRepo: typeof data.reviewRepo === 'string' ? data.reviewRepo : null,
             };
         } catch (e) {
             if (!(e instanceof GLib.Error && e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND)))
                 console.error(`Claude Quick Ask: could not read chat history: ${e.message}`);
-            return {chats: [], cliCommands: null};
+            return {chats: [], cliCommands: null, folders: null, reviewRepo: null};
         }
     }
 
     /** Saves the non-empty chats, newest first. Writes one at a time so the newest snapshot wins. */
-    save(chats, cliCommands = null) {
+    save(chats, {cliCommands = null, folders = [], reviewRepo = null} = {}) {
         const saved = chats.filter(c => !c.empty)
             .sort((a, b) => b.updated - a.updated)
             .slice(0, MAX_SAVED_CHATS);
-        this._pending = JSON.stringify({version: 1, chats: saved, cliCommands});
+        this._pending = JSON.stringify({version: 1, chats: saved, cliCommands, folders, reviewRepo});
         if (!this._saving)
             this._writeNext();
     }
@@ -58,6 +67,8 @@ export class ChatHistory {
         this._pending = null;
         if (data === null) {
             this._saving = false;
+            for (const resolve of this._savedWaiters.splice(0))
+                resolve();
             return;
         }
         this._saving = true;

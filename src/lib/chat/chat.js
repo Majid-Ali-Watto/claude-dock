@@ -7,10 +7,18 @@ import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 
 import {attachmentFromPath, buildMessage, withText} from './attachments.js';
+import {errorNotice, explainError} from '../claude/errors.js';
+import {sessionUpdated} from '../claude/sessions.js';
 import {mentionedPaths} from '../commands/completions.js';
 import {ChatView} from '../ui/chatView.js';
 import {formatTokens} from '../ui/format.js';
 
+/**
+ * Where chats without a folder run: an empty folder of their own, so Claude
+ * Code finds no project, settings or files there (and they have no tools
+ * anyway). Created when first needed.
+ */
+export const CHAT_ONLY_DIR = GLib.build_filenamev([GLib.get_user_data_dir(), 'claude-quick-ask', 'chat-only']);
 
 export class Chat {
     /**
@@ -18,7 +26,8 @@ export class Chat {
      * items change; `event` is 'permission' when Claude is waiting for an answer.
      */
     constructor({id = GLib.uuid_string_random(), sessionId = null, title = '', cwd = null, updated = Date.now(),
-        items = [], extraDirs = [], context = null, totals = null, options = {}, draft = ''}, onChange) {
+        items = [], extraDirs = [], context = null, totals = null, options = {}, draft = '', review = false,
+        noFolder = false, syncedAt = null}, onChange) {
         this.id = id;
         this.sessionId = sessionId;
         this.title = title;
@@ -31,7 +40,14 @@ export class Chat {
         // Overrides of the Settings defaults for this chat: {model, effort, permissionMode}.
         this.options = options;
         this.draft = draft; // text typed but not sent
+        // Made in the PR review window (listed only there).
+        this.review = review;
+        // A plain conversation: no folder and no tools (it runs without tools, in CHAT_ONLY_DIR).
+        this.noFolder = noFolder;
         this.extraDirs = extraDirs; // folders added with /add-dir
+        // When Claude Code's file for this session last changed while the items here matched it (ms);
+        // a later change means the session was continued elsewhere (VS Code, the terminal).
+        this.syncedAt = syncedAt;
         // How full the context window is after the last request: {tokens, window}.
         this.context = context;
         // Everything this chat has used: {inputTokens, cachedTokens, outputTokens, costUSD}.
@@ -41,6 +57,7 @@ export class Chat {
         this._cancellable = null;
         this._pending = new Map(); // permission item id → resolve({allow})
         this._asked = new Set(); // tools the user was asked about during this request
+        this._idleWaiters = []; // resolved when a running request has ended
         this._view = null;
         this._disposed = false;
         this._onChange = onChange;
@@ -84,6 +101,10 @@ export class Chat {
     async send(prompt, attachments, client, options) {
         if (this.running || this._disposed)
             return;
+        if (this.noFolder) {
+            GLib.mkdir_with_parents(CHAT_ONLY_DIR, 0o700);
+            this.cwd = CHAT_ONLY_DIR;
+        }
         this.cwd ??= GLib.get_home_dir();
         this._asked.clear();
         const cancellable = new Gio.Cancellable();
@@ -101,8 +122,9 @@ export class Chat {
         this._view?.setStatus('Thinking');
         this._onChange(this, false);
 
-        const quick = Boolean(options.quick);
+        const quick = Boolean(options.quick) || this.noFolder;
         let usage = null;
+        let authFailed = false;
         try {
             const attachedPaths = new Set(attachments.map(a => a.path).filter(Boolean));
             const mentions = await mentionedPaths(prompt, this.cwd);
@@ -137,11 +159,12 @@ export class Chat {
                 onPermission: request => this._askPermission(request),
                 onText: text => this._record({kind: 'text', text}),
                 onToolUse: tool => this._record({kind: 'tool', ...tool, state: null}),
-                onToolResult: (id, isError) => {
+                onToolResult: (id, isError, output) => {
                     const tool = this.items.findLast(i => i.kind === 'tool' && i.id === id);
                     if (tool) {
                         tool.state = isError ? 'error' : 'done';
-                        this._view?.finishTool(id, isError);
+                        tool.result = output;
+                        this._view?.finishTool(id, isError, output);
                     }
                 },
             });
@@ -161,21 +184,52 @@ export class Chat {
                 this._notice('Stopped.');
             } else {
                 console.error(`Claude Quick Ask: ${e.message}`);
-                this._notice(`Error: ${e.message}`, 'error');
+                this._notice(errorNotice(e.message), 'error');
+                authFailed = explainError(e.message).signedOut;
             }
         } finally {
             this._cancellable = null;
             this._denyAll();
+            for (const resolve of this._idleWaiters.splice(0))
+                resolve();
+            // The session file now holds this request: only later changes come from elsewhere.
+            if (this.sessionId)
+                this.syncedAt = await sessionUpdated(this.cwd, this.sessionId) ?? this.syncedAt;
             this._record({kind: 'end', usage});
             this.updated = Date.now();
             if (!this._disposed)
-                this._onChange(this, true);
+                this._onChange(this, true, authFailed ? 'auth' : undefined);
         }
     }
 
+    /** Replaces what the chat shows with `items` read from its session (it was continued elsewhere). */
+    replaceItems(items, syncedAt) {
+        this.items = items;
+        this.syncedAt = syncedAt;
+        this._view?.actor.destroy();
+        this._view = null;
+    }
+
     stop() {
+        if (!this._cancellable)
+            return;
         this._denyAll();
-        this._cancellable?.cancel();
+        this._view?.setStatus('Stopping');
+        this._cancellable.cancel();
+    }
+
+    /**
+     * Resolves once no request is running. After stop() that is when Claude Code
+     * has saved the session and exited, so it is safe to resume it elsewhere.
+     */
+    whenIdle() {
+        return this.running ? new Promise(resolve => this._idleWaiters.push(resolve)) : Promise.resolve();
+    }
+
+    /** Adds a note to the conversation (kept in its history). */
+    note(text) {
+        this._notice(text);
+        this._onChange(this, false);
     }
 
     /** Answers the request with this id: allow or deny the action. */
@@ -197,8 +251,8 @@ export class Chat {
             this.decide(id, false);
     }
 
-    _askPermission({tool, detail}) {
-        const item = {kind: 'permission', id: GLib.uuid_string_random(), tool, detail, state: 'pending'};
+    _askPermission({tool, detail, body}) {
+        const item = {kind: 'permission', id: GLib.uuid_string_random(), tool, detail, body, state: 'pending'};
         this._asked.add(tool);
         return new Promise(resolve => {
             this._pending.set(item.id, resolve);
@@ -216,8 +270,10 @@ export class Chat {
     }
 
     toJSON() {
-        const {id, sessionId, title, cwd, updated, items, extraDirs, context, totals, options, draft} = this;
-        return {id, sessionId, title, cwd, updated, items, extraDirs, context, totals, options, draft};
+        const {id, sessionId, title, cwd, updated, items, extraDirs, context, totals, options, draft, review, noFolder,
+            syncedAt} = this;
+        return {id, sessionId, title, cwd, updated, items, extraDirs, context, totals, options, draft, review, noFolder,
+            syncedAt};
     }
 
     _addUsage(usage) {
@@ -269,7 +325,7 @@ function applyItem(chat, view, item) {
     case 'tool':
         view.addTool(item);
         if (item.state)
-            view.finishTool(item.id, item.state === 'error');
+            view.finishTool(item.id, item.state === 'error', item.result);
         break;
     case 'permission':
         view.addPermission(item, item.state === 'pending' ? allow => chat.decide(item.id, allow) : null);
