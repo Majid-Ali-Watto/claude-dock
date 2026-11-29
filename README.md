@@ -1,6 +1,6 @@
 # Claude Dock
 
-Claude Dock puts Claude Code in your GNOME top bar: a chat popup modelled on the Claude Code panel in VS Code, with PR reviews, MCP server, plugin and skill management, and sign-in and setup help. Press **Super+Alt+C** (or click the Claude icon in the top bar), type a message and press Enter. Shift+Enter starts a new line. It is a GNOME Shell extension for versions 45 to 50.
+Claude Dock puts Claude Code in your GNOME top bar: a chat popup modelled on the Claude Code panel in VS Code, with PR reviews, MCP server, plugin and skill management, and sign-in and setup help. Press **Super+Alt+C** (or click the Claude icon in the top bar), type a message and press Enter. Shift+Enter starts a new line. It is a GNOME Shell extension (versions 45 to 50) for Ubuntu, Fedora, Debian, Arch and other Linux desktops that use GNOME, and an open-source way to use Anthropic's Claude Code AI coding assistant without leaving the desktop.
 
 It runs the Claude Code CLI, so it uses the same sign-in, settings, skills and MCP servers as Claude Code in your terminal and VS Code, and shares its chats with them.
 
