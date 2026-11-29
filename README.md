@@ -28,13 +28,17 @@ The extension doesn't call the Claude API itself. Each message starts the Claude
 - **Ask about a selection.** Press **Super+Alt+X** to start a new chat with the text selected in any app (or, if nothing is selected, the clipboard) attached, ready for your question.
 - **Working folder.** Click the folder in the header to pick one from the folders you've used, or **Browse…** (also `/folder`). A chat that has started keeps its folder, so choosing another one starts a new chat.
 - **Per chat.** The model, effort and permission mode chips change the current chat only; Settings holds the defaults for new chats.
-- **Attachments.** Use the 📎 button or **Ctrl+V** (screenshots, or files copied in Files). The 📷 button hides the popup, opens GNOME's screenshot tool and attaches what you capture (it is also saved in Pictures/Screenshots). Images up to 3.5 MB are sent inline; other files are passed by path, and their folders are made readable to Claude.
+- **Attachments.** Use the paperclip button or **Ctrl+V** (screenshots, or files copied in Files). The camera button hides the popup, opens GNOME's screenshot tool and attaches what you capture (it is also saved in Pictures/Screenshots). Images up to 3.5 MB are sent inline; other files are passed by path, and their folders are made readable to Claude.
 - **/ commands**, most-used first: `/clear`, `/compact`, `/context`, `/model`, `/effort`, `/mode`, `/resume`, `/usage`, `/init`, `/code-review`, `/memory`, `/add-dir`, `/copy`, `/export`, `/status`, `/help`, `/terminal`, … plus your skills. Commands Claude Code can't run headless are done by the popup; `/login`, `/doctor` and similar open Claude Code in a terminal.
-- **@ files.** Type `@` to pick files and folders from the working folder. Mentioned files are attached and shown as tags. Only paths inside the working folder count as mentions; attach anything else with 📎 or Ctrl+V.
+- **@ files.** Type `@` to pick files and folders from the working folder. Mentioned files are attached and shown as tags. Only paths inside the working folder count as mentions; attach anything else with the paperclip or Ctrl+V.
 - **Replies** stream in with Markdown: bold, code, code blocks, lists and tables; each code block has a copy button. Each tool call gets a status dot.
 - **Quick mode** (the **Quick** chip, `/quick`, or Settings): messages go without Claude Code's tools, MCP servers and skills, so a question costs about 4k input tokens instead of about 64k. Claude can't read files or run commands; small text files you attach are sent inline. Claude Code's own context handling still applies (auto-compact, `/compact`, `/context`).
 - **Token usage.** Each reply shows its input (and how much came from cache) and output tokens; the toolbar shows how full the chat's context window is, highlighted above 80%; compactions are noted in the chat. `/status` shows the chat's totals and their API list-price equivalent.
-- **Toolbar.** Attach, screenshot, permission mode (click to cycle), model and effort (click to choose), Quick, context meter, and send/stop. The working folder is in the header. Hover any control for a tooltip.
+- **Toolbar.** Hover any control for a tooltip. The working folder is in the header.
+
+  ![The toolbar](docs/images/toolbar.png)
+
+  From the left: the **paperclip** attaches files, the **camera** takes a screenshot, then the permission mode, model and effort chips (click to change them for this chat), **Quick**, the context meter, and the **↑ send** button, which becomes a **■ stop** button while Claude works and is faded when there is nothing to send.
 - Colours follow the system light/dark style and accent colour.
 
 | Plan usage | A reply with tool calls and usage | / commands |

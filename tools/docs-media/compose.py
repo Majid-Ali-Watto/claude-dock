@@ -125,6 +125,12 @@ def main():
         x, y, w, h = where[name]['menu']
         shots[name].crop((x - 2, y - 2, x + w + 2, y + h + 2)).save(OUT / f'{file}.png', optimize=True)
 
+    # The toolbar alone, magnified, with its icons: the README names them. Taken from
+    # the step where a message is typed, so the send button is lit.
+    x, y, w, h = where['05-typed']['toolbar']
+    bar = shots['05-typed'].crop((x - 6, y - 4, x + w + 6, y + h + 4))
+    bar.resize((bar.width * 2, bar.height * 2), Image.LANCZOS).save(OUT / 'toolbar.png', optimize=True)
+
     for path in sorted(OUT.iterdir()):
         print(f'{path.relative_to(ROOT)}  {path.stat().st_size // 1024} KB')
 
