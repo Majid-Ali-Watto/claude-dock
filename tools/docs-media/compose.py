@@ -20,18 +20,24 @@ ACCENT = (230, 120, 70)
 # step name: (caption, milliseconds shown in the GIF)
 STEPS = {
     '01-desktop': ('It lives in the top bar: click the Claude icon, or press Super+Alt+C', 2800),
-    '02-open': ('One click shows your 5-hour and weekly limits and when they reset', 3000),
+    '02-open': ('One row shows Session and Weekly usage; maximize it for bars and reset times', 3000),
     '03-slash': ('Type / for commands: Claude Code\'s own and the popup\'s', 2400),
     '04-mention': ('Type @ to attach files from the working folder', 2400),
     '05-typed': ('Enter sends; Shift+Enter starts a new line', 1800),
     '06-thinking': ('Claude Code works on it…', 1300),
-    '07-tools': ('…with its tools: each call gets a status dot', 1700),
+    '07-tools': ('…with its tools: each call is a line you can open', 1700),
     '08-streaming': ('The reply streams in, with Markdown', 1400),
     '09-reply': ('Token usage under each reply, context meter in the toolbar', 3200),
     '10-quick': ('Quick mode: no tools, about 15× fewer tokens for simple questions', 3200),
     '11-chats': ('Several chats can run at once: click the title to switch or resume', 3200),
     '12-approval': ('When Claude needs permission, you decide: Allow or Deny, right in the chat', 3600),
     '13-folders': ('Click the folder in the header to switch the folder Claude works in', 3200),
+    '14-review': ('A review is a chat in a repository: branches, Fetch, Pull and Review', 0),  # not in the GIF
+    '15-new': ('+ starts a chat: here, in another folder, or to review a repository', 0),  # not in the GIF
+    '16-mcp': ('MCP servers: add, sign in to and remove them, with a status dot for each', 2600),
+    '17-plugins': ('Plugins: search the marketplaces and install with one click', 2600),
+    '18-skills': ('Skills: see yours, edit them, or write a new one', 2600),
+    '19-signin': ('Not signed in? Choose how: your Claude account, the Console, SSO or an API key', 0),  # not in the GIF
 }
 # README screenshots: file name -> step
 FEATURES = {
@@ -43,6 +49,12 @@ FEATURES = {
     'approval': '12-approval',
     'folders': '13-folders',
     'chats': '11-chats',
+    'review': '14-review',
+    'new-chat': '15-new',
+    'mcp': '16-mcp',
+    'plugins': '17-plugins',
+    'skills': '18-skills',
+    'sign-in': '19-signin',
 }
 
 
@@ -90,6 +102,8 @@ def main():
 
     frames, durations = [], []
     for name in names:
+        if STEPS[name][1] == 0:
+            continue
         image = shots[name].crop((left, 0, right, bottom))
         if name == '01-desktop':
             ix, iy, iw, ih = where[name]['icon']

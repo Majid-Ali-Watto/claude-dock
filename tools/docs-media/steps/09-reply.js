@@ -1,5 +1,6 @@
 var I = Main.panel.statusArea['claude-quick-ask@learning.local'];
-var c = I._active;
+var P = I._panel;
+var c = P._active;
 c._record({kind: 'text', text: ' adds the panel button and registers the shortcut:\n\n' +
     '- `Main.wm.addKeybinding(\'toggle-shortcut\', …)` binds **Super+Alt+C**\n' +
     '- its handler calls `this._indicator.menu.toggle()`, which opens or closes the popup\n\n' +
@@ -8,5 +9,9 @@ var usage = {inputTokens: 68210, cachedTokens: 64102, outputTokens: 212, quick: 
 c._record({kind: 'end', usage});
 c.context = {tokens: 68422, window: 1000000};
 c.view.setStatus(null);
-I._refresh();
+// One tool call opened, as a click on its row does.
+var opened = c.view._tools.get('t3');
+opened.details.show();
+opened.chevron.icon_name = 'pan-down-symbolic';
+P._refresh();
 'reply';

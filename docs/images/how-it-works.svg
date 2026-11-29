@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 400" width="960" height="400" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 470" width="960" height="470" font-family="Ubuntu, Cantarell, 'Noto Sans', 'Segoe UI', sans-serif">
   <title>How Claude Quick Ask works</title>
-  <desc>Your message goes from the top-bar popup to the GNOME Shell extension, which runs the Claude Code CLI, which calls Claude. The reply streams back the same way.</desc>
+  <desc>Your message goes from the top-bar popup to the GNOME Shell extension, which runs the Claude Code CLI, which calls Claude. The reply streams back the same way. Chats are Claude Code sessions stored in ~/.claude/projects, shared with the terminal and VS Code.</desc>
   <style>
     .bg { fill: #ffffff; }
     .box { fill: #f4f4f5; stroke: #d0d0d4; stroke-width: 1.5; }
@@ -35,7 +35,7 @@
       <path class="arrowhead" d="M0 0 L10 5 L0 10 z"/>
     </marker>
   </defs>
-  <rect class="bg" width="960" height="400" rx="16"/>
+  <rect class="bg" width="960" height="470" rx="16"/>
 
   <!-- 1. You -->
   <rect class="box" x="24" y="56" width="200" height="200" rx="14"/>
@@ -54,7 +54,7 @@
   <text class="text" x="284" y="136">GNOME Shell extension</text>
   <text class="text" x="284" y="158">Chats and history</text>
   <text class="text" x="284" y="178">Commands and files</text>
-  <text class="text" x="284" y="198">Renders the reply</text>
+  <text class="text" x="284" y="198">Sign-in, MCP, plugins</text>
   <text class="text" x="284" y="232">One process per chat</text>
 
   <!-- 3. Claude Code -->
@@ -63,7 +63,7 @@
   <text class="title" x="524" y="110">Claude Code CLI</text>
   <text class="mono" x="524" y="136">claude -p --resume …</text>
   <text class="text" x="524" y="158">Tools: files, git, bash</text>
-  <text class="text" x="524" y="178">MCP servers, skills</text>
+  <text class="text" x="524" y="178">MCP servers, plugins, skills</text>
   <text class="text" x="524" y="198">Auto-compacts context</text>
   <rect class="badge" x="524" y="216" width="160" height="24" rx="12"/>
   <text class="badge-text" x="604" y="232" text-anchor="middle">Quick mode: tools off</text>
@@ -115,5 +115,10 @@
     </circle>
   </g>
 
-  <text class="note" x="480" y="356" text-anchor="middle">Uses your Claude Code sign-in and plan limits: no API key. Quick mode skips step 3's tools for ~4k instead of ~64k input tokens.</text>
+  <!-- The sessions are Claude Code's own files, so every front end sees the same chats. -->
+  <rect class="box" x="264" y="332" width="440" height="56" rx="12" stroke-dasharray="6 5"/>
+  <text class="title" x="484" y="356" text-anchor="middle" style="font-size:13px">~/.claude/projects: the same sessions as the terminal and VS Code</text>
+  <text class="text" x="484" y="376" text-anchor="middle">Chats made there show up here, and chats made here show up there</text>
+
+  <text class="note" x="480" y="436" text-anchor="middle">Uses your Claude Code sign-in and plan limits (or your API key). Quick mode skips step 3's tools for ~4k instead of ~64k input tokens.</text>
 </svg>
