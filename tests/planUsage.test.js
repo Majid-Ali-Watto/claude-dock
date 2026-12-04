@@ -1,4 +1,4 @@
-import {parseResetTime, parseUsageText, windowsFromRateLimit} from '../src/lib/claude/planUsage.js';
+import {PlanUsage, parseResetTime, parseUsageText, windowsFromRateLimit} from '../src/lib/claude/planUsage.js';
 import {formatAgo, formatResetTime, formatTimeLeft} from '../src/lib/ui/format.js';
 import {equal} from './assert.js';
 
@@ -46,4 +46,14 @@ export function formatsResetTimes() {
     equal(formatTimeLeft(new Date(2026, 10, 29, 7, 59).getTime(), NOW), 'in 4h 29m', 'hours');
     equal(formatTimeLeft(new Date(2026, 11, 6, 0, 59).getTime(), NOW), 'in 6d 21h', 'days');
     equal(formatAgo(NOW - 5 * 60000, NOW), '5m ago', 'ago');
+}
+
+export function limitSurvivesUsageRefresh() {
+    const usage = new PlanUsage(null, () => {});
+    const resetsAt = Math.floor(Date.now() / 1000) + 3600;
+    usage.fromRateLimit({unifiedWindows: {seven_day: {utilization: 0.99, resetsAt, status: 'rejected'}}});
+    const [kept] = parseUsageText('Current week (all models): 99% used').map(w => usage._keepLimited(w));
+    equal(kept.limited, true, '/usage at 99% keeps the limit');
+    const [reset] = parseUsageText('Current week (all models): 4% used').map(w => usage._keepLimited(w));
+    equal(reset.limited, false, 'a lower percentage means it reset');
 }

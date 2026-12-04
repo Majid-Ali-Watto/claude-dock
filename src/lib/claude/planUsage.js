@@ -71,11 +71,20 @@ export class PlanUsage {
             if (windows.length === 0)
                 throw new Error(text.trim().split('\n')[0] || 'Claude Code did not report usage');
             this.error = null;
-            this._merge(windows);
+            this._merge(windows.map(w => this._keepLimited(w)));
         } catch (e) {
             if (!(e instanceof GLib.Error && e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED)))
                 this.error = e.message;
         }
+    }
+
+    // `/usage` only prints a percentage, so at 99% it can't say what a request's rate_limit_event
+    // did: that the server already refuses requests. A window that was limited stays limited
+    // until its percentage drops, which only happens when it resets.
+    _keepLimited(w) {
+        const old = this.windows.find(o => o.id === w.id);
+        const sameWindow = old?.limited && w.percent >= old.percent && (old.resetsAt ?? 0) > Date.now();
+        return sameWindow ? {...w, limited: true} : w;
     }
 
     // Newer numbers replace windows with the same id; others are kept.
