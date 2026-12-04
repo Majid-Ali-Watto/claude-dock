@@ -20,7 +20,7 @@ export class ChatStore {
     }
 
     /**
-     * `listener(chat, finished, event)` runs when a chat changes (see Chat),
+     * `listener(chat, finished, event, detail)` runs when a chat changes (see Chat),
      * and with `chat` null when the list of chats changed. Returns a function that removes it.
      */
     subscribe(listener) {
@@ -39,7 +39,7 @@ export class ChatStore {
         this.reviewRepo = reviewRepo;
         for (const record of records) {
             if (!this.chats.some(c => c.id === record.id)) {
-                const chat = new Chat(record, (c, save, event) => this._changed(c, save, event));
+                const chat = new Chat(record, (c, save, event, detail) => this._changed(c, save, event, detail));
                 this.chats.push(chat);
                 // A record from before chats were kept in Claude Code's files still holds its items: it lets
                 // go of them at the next save, once the session file is known to exist.
@@ -51,7 +51,7 @@ export class ChatStore {
 
     /** A new chat, which is not saved until it has something in it. */
     create(fields = {}) {
-        const chat = new Chat(fields, (c, save, event) => this._changed(c, save, event));
+        const chat = new Chat(fields, (c, save, event, detail) => this._changed(c, save, event, detail));
         this.chats.push(chat);
         return chat;
     }
@@ -106,16 +106,16 @@ export class ChatStore {
         return this._history.whenSaved();
     }
 
-    _changed(chat, finished, event) {
+    _changed(chat, finished, event, detail) {
         if (chat.cliCommands)
             this.cliCommands = chat.cliCommands;
         if (finished)
             this.save();
-        this._emit(chat, finished, event);
+        this._emit(chat, finished, event, detail);
     }
 
-    _emit(chat, finished, event) {
+    _emit(chat, finished, event, detail) {
         for (const listener of [...this._listeners])
-            listener(chat, finished, event);
+            listener(chat, finished, event, detail);
     }
 }

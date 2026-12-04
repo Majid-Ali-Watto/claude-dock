@@ -34,7 +34,7 @@ export const COMMANDS = [
     ['add-dir', 'Let Claude use another folder in this chat', 'local', true],
     ['quick', 'Quick mode on/off: no tools, far fewer tokens', 'local'],
     ['copy', 'Copy Claude\'s last reply', 'local'],
-    ['export', 'Copy this chat as Markdown', 'local'],
+    ['export', 'Copy this chat as Markdown, ready to share with any AI', 'local'],
     ['rename', 'Rename this chat', 'local', true],
     ['status', 'Show model, effort, mode, folders and session', 'local'],
     ['help', 'List all commands', 'local'],
@@ -270,33 +270,6 @@ export async function memoryFiles(cwd) {
     ];
     const types = await Promise.all(paths.map(fileType));
     return paths.filter((_, i) => types[i] === Gio.FileType.REGULAR);
-}
-
-/** A chat as Markdown, for /export. */
-export function chatToMarkdown(chat) {
-    const parts = [`# ${chat.title || 'Chat'}`];
-    for (const item of chat.items) {
-        switch (item.kind) {
-        case 'user': {
-            const files = (item.attachments ?? []).map(a => ` [${a.name}]`).join('');
-            parts.push(`**You:**${files}\n\n${item.text}`);
-            break;
-        }
-        case 'text':
-            parts.push(item.text.trim());
-            break;
-        case 'tool':
-            parts.push(`> ${item.name}${item.detail ? `: ${item.detail}` : ''}${item.state === 'error' ? ' (failed)' : ''}`);
-            break;
-        case 'permission':
-            parts.push(`> Asked to use ${item.tool}${item.detail ? `: ${item.detail}` : ''} (${item.state})`);
-            break;
-        case 'notice':
-            parts.push(`_${item.text}_`);
-            break;
-        }
-    }
-    return `${parts.join('\n\n')}\n`;
 }
 
 /** Resolves a folder typed after /add-dir (absolute, ~/…, or relative to `cwd`) to its path, or null. */

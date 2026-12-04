@@ -1,6 +1,7 @@
 // The panel button and its popup. What is inside the popup is a ChatPanel
 // (panel.js); the chats are in a ChatStore. This file owns the Claude icon in
 // the panel (busy and "unseen reply" dots) and notifications.
+import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Gio from 'gi://Gio';
@@ -22,10 +23,10 @@ import {removeReviewCopies} from '../review.js';
 
 // A GObject type name can be registered once. The same file loaded again from a copy
 // (extension.js, reload) has another path, so the name carries a hash of it.
-const TYPE_NAME = `ClaudeQuickAskIndicator_${GLib.compute_checksum_for_string(GLib.ChecksumType.MD5, import.meta.url, -1).slice(0, 8)}`;
+const TYPE_NAME = `ClaudeDockIndicator_${GLib.compute_checksum_for_string(GLib.ChecksumType.MD5, import.meta.url, -1).slice(0, 8)}`;
 
-export const QuickAskIndicator = GObject.registerClass({GTypeName: TYPE_NAME},
-class QuickAskIndicator extends PanelMenu.Button {
+export const ClaudeDockIndicator = GObject.registerClass({GTypeName: TYPE_NAME},
+class ClaudeDockIndicator extends PanelMenu.Button {
     /** `path` is the extension's folder, for its icons. */
     _init({settings, openPreferences, reload, path}) {
         super._init(0.0, 'Claude Dock');
@@ -39,7 +40,7 @@ class QuickAskIndicator extends PanelMenu.Button {
 
         // A "-symbolic" SVG is recoloured to match the panel, like theme icons.
         const iconFile = name => Gio.icon_new_for_string(GLib.build_filenamev([path, 'icons', name]));
-        this._fallbackIcon = iconFile('claude-quick-ask-symbolic.svg');
+        this._fallbackIcon = iconFile('claude-dock-symbolic.svg');
         this._icons = {
             send: iconFile('send-symbolic.svg'),
             stop: iconFile('stop-symbolic.svg'),
@@ -53,7 +54,12 @@ class QuickAskIndicator extends PanelMenu.Button {
             gicon: this._fallbackIcon,
             style_class: 'system-status-icon',
         });
-        this.add_child(this._icon);
+        // The 5-hour limit's use, shown only when it is nearly or fully used (see _updateBadge).
+        this._badge = new St.Label({style_class: 'qa-panel-badge', y_align: Clutter.ActorAlign.CENTER, visible: false});
+        const content = new St.BoxLayout();
+        content.add_child(this._icon);
+        content.add_child(this._badge);
+        this.add_child(content);
         findClaudeLogos().then(logos => {
             if (this._destroyed)
                 return;
@@ -65,6 +71,7 @@ class QuickAskIndicator extends PanelMenu.Button {
             if (this._destroyed)
                 return; // a refresh that was running ended after destroy
             this._panel.updatePlan(usage);
+            this._updateBadge();
         });
 
         const menu = this.menu;
@@ -117,9 +124,15 @@ class QuickAskIndicator extends PanelMenu.Button {
         if (chat) {
             const unwatched = !this._panel.isShowing(chat);
             if (event === 'permission' && unwatched) {
-                const {tool, detail} = chat.pendingPermission;
+                const {id, tool, detail} = chat.pendingPermission;
                 this._unseenReply = !this.menu.isOpen;
-                this._notify(chat, 'Claude needs your answer', `${chat.title}: ${tool}${detail ? ` ${replyPreview(detail, 100)}` : ''}`);
+                // Allow is offered only when the notification shows the whole action exactly as Claude asked
+                // for it: nobody should approve a command they could only see part of.
+                const shown = replyPreview(detail ?? '', 160);
+                const actions = [{label: 'Deny', run: () => chat.decide(id, false)}];
+                if (shown === (detail ?? '') && shown !== '')
+                    actions.unshift({label: 'Allow', run: () => chat.decide(id, true)});
+                this._notify(chat, 'Claude needs your answer', `${chat.title}: ${tool}${shown ? ` ${shown}` : ''}`, actions);
             }
             if (finished && unwatched) {
                 this._unseenReply = !this.menu.isOpen;
@@ -129,8 +142,8 @@ class QuickAskIndicator extends PanelMenu.Button {
         this._updateIcon();
     }
 
-    // A desktop notification that opens `chat` when clicked.
-    _notify(chat, title, body) {
+    // A desktop notification that opens `chat` when clicked. `actions` ([{label, run}]) become its buttons.
+    _notify(chat, title, body, actions = []) {
         // Shell 45 builds sources and notifications from positional arguments, and its notifications can't
         // carry our icon or open the chat: a plain notification is shown instead.
         if (Number.parseInt(Config.PACKAGE_VERSION, 10) < 46) {
@@ -146,7 +159,22 @@ class QuickAskIndicator extends PanelMenu.Button {
         }
         const notification = new MessageTray.Notification({source: this._source, title, body});
         notification.connect('activated', () => this._openChat(chat));
+        for (const {label, run} of actions)
+            notification.addAction(label, run);
         this._source.addNotification(notification);
+    }
+
+    // Warns in the panel, without opening the popup, that the session limit is nearly used up.
+    _updateBadge() {
+        const session = this._planUsage.windows.find(w => w.id === 'session');
+        const high = session && (session.limited || session.percent >= 80);
+        this._badge.visible = Boolean(high);
+        if (!high)
+            return;
+        this._badge.text = session.limited ? 'limit' : `${session.percent}%`;
+        this._badge.remove_style_class_name('qa-bar-warn');
+        this._badge.remove_style_class_name('qa-bar-full');
+        this._badge.add_style_class_name(session.limited || session.percent >= 95 ? 'qa-bar-full' : 'qa-bar-warn');
     }
 
     _openChat(chat) {

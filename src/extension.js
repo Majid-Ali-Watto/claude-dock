@@ -19,7 +19,7 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import * as bundled from './lib/app.js';
 
-const COPIES_DIR = GLib.build_filenamev([GLib.get_user_cache_dir(), 'claude-quick-ask', 'reload']);
+const COPIES_DIR = GLib.build_filenamev([GLib.get_user_cache_dir(), 'claude-dock', 'reload']);
 
 // Files that stylesheet-dark.css and stylesheet-light.css @import.
 const IMPORTED_STYLESHEETS = ['styles/base.css'];
@@ -28,7 +28,7 @@ const IMPORTED_STYLESHEETS = ['styles/base.css'];
 // so it survives the extension being disabled and enabled.
 let current = {module: bundled, dir: null};
 
-export default class ClaudeQuickAskExtension extends Extension {
+export default class ClaudeDockExtension extends Extension {
     enable() {
         this._settings = this.getSettings();
         // A new session starts from the installed files, so copies of earlier ones can go.
@@ -77,7 +77,7 @@ export default class ClaudeQuickAskExtension extends Extension {
     }
 
     _start() {
-        this._app = new current.module.QuickAskApp({
+        this._app = new current.module.ClaudeDockApp({
             uuid: this.uuid,
             settings: this._settings,
             path: current.dir ?? this.path,

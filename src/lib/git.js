@@ -16,7 +16,7 @@ const BRANCH_FORMAT = ['%(refname)', '%(refname:short)', '%(HEAD)', '%(upstream:
  * Runs a program (git, gh) and resolves to {ok, stdout, stderr}; never rejects.
  * It never asks for a password (there is no terminal to type one in).
  */
-export function runCommand(argv, {cwd = null, timeoutMs = LOCAL_TIMEOUT_MS} = {}) {
+export function runCommand(argv, {cwd = null, timeoutMs = LOCAL_TIMEOUT_MS, env = {}} = {}) {
     return new Promise(resolve => {
         let proc;
         try {
@@ -26,6 +26,8 @@ export function runCommand(argv, {cwd = null, timeoutMs = LOCAL_TIMEOUT_MS} = {}
             launcher.setenv('LC_ALL', 'C', true);
             launcher.setenv('GIT_TERMINAL_PROMPT', '0', true);
             launcher.setenv('GIT_OPTIONAL_LOCKS', '0', true);
+            for (const [name, value] of Object.entries(env))
+                launcher.setenv(name, value, true);
             if (cwd)
                 launcher.set_cwd(cwd);
             proc = launcher.spawnv(argv);

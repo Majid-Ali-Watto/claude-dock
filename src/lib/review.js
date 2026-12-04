@@ -21,7 +21,7 @@ const PROJECT_REVIEWERS = [
 ];
 
 // Copies made for reviews live here, and are removed when their review ends.
-export const REVIEWS_ROOT = GLib.build_filenamev([GLib.get_user_cache_dir(), 'claude-quick-ask', 'reviews']);
+export const REVIEWS_ROOT = GLib.build_filenamev([GLib.get_user_cache_dir(), 'claude-dock', 'reviews']);
 
 /** The repository's own PR reviewer ({kind, name}), or null if it has none. */
 export async function projectReviewer(repo) {

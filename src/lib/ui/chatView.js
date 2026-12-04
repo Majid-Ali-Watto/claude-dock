@@ -8,7 +8,11 @@ import St from 'gi://St';
 
 import {formatTurnUsage} from './format.js';
 import {highlightMentions, parseMarkdown} from './markdown.js';
-import {ChipRow, attachmentChip, chipButton, laterAdd, laterRemove, setTooltip, wrappedLabel} from './widgets.js';
+import {ChipRow, attachmentChip, chipButton, copyIconButton, iconButton, laterAdd, laterRemove, setTooltip, wrappedLabel} from './widgets.js';
+
+// A command or output longer than this scrolls inside its block (see `codeBlock`).
+const SCROLL_LINES = 8;
+const SCROLL_CHARS = 600;
 
 const TOOL_STATES = {
     running: 'Grey dot: still running.',
@@ -26,7 +30,8 @@ export class ChatView {
         this.actor = new St.ScrollView({
             style_class: 'qa-scroll',
             hscrollbar_policy: St.PolicyType.NEVER,
-            vscrollbar_policy: St.PolicyType.AUTOMATIC,
+            // Scrolls with the wheel and touch as usual, without drawing a bar.
+            vscrollbar_policy: St.PolicyType.EXTERNAL,
             x_expand: true,
             y_expand: true,
         });
@@ -95,18 +100,23 @@ export class ChatView {
         this._text = null;
         this._turnText = [];
         this._atBottom = true;
+        this._lineOpen = false; // the timeline's line is running down the left (see `_add`)
 
-        // Kept as the last child; everything else is inserted above it.
+        // Kept as the last children; everything else is inserted above them.
+        this._queued = wrappedLabel('', 'qa-queued');
+        this._queued.visible = false;
+        this._box.add_child(this._queued);
         this._status = new St.Label({style_class: 'qa-status', visible: false});
         this._box.add_child(this._status);
 
         this._empty = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style_class: 'qa-welcome', x_expand: true});
         if (this._welcome)
             this._fillWelcome();
-        this._box.insert_child_below(this._empty, this._status);
+        this._box.insert_child_below(this._empty, this._queued);
     }
 
-    addUser(text, attachments = []) {
+    /** `actions` ({fork, rewind}) adds a Fork and a Rewind button to the message; they brighten on hover. */
+    addUser(text, attachments = [], actions = null) {
         this._atBottom = true;
         const content = new St.BoxLayout({
             orientation: Clutter.Orientation.VERTICAL, style_class: 'qa-user-content', x_expand: true,
@@ -123,7 +133,36 @@ export class ChatView {
             content.add_child(label);
         }
         const bubble = new St.Bin({style_class: 'qa-user', x_expand: true, child: content});
-        this._add(bubble);
+        if (actions) {
+            // Beside the text, so they add no height to the message.
+            const row = new St.BoxLayout({x_expand: true});
+            content.x_expand = true;
+            bubble.child = row;
+            row.add_child(content);
+            const buttons = new St.BoxLayout({style_class: 'qa-user-actions', y_align: Clutter.ActorAlign.START});
+            buttons.add_child(iconButton('edit-copy-symbolic', 'Fork from here', actions.fork, 'qa-user-action',
+                'Fork: a new chat with the conversation up to this message and Claude\'s answer to it, to try ' +
+                'another direction. This chat and your files stay as they are.'));
+            buttons.add_child(iconButton('edit-undo-symbolic', 'Rewind to here', actions.rewind, 'qa-user-action',
+                'Rewind: go back to before this message. It and everything after it leave this chat, and the ' +
+                'message goes back in the box to change and send again. Claude Code keeps the longer conversation ' +
+                'as a session of its own (under "From Claude Code" in the chat list). Your files stay as they are.'));
+            buttons.add_child(iconButton('document-revert-symbolic', 'Fork and rewind to here', actions.forkRewind, 'qa-user-action',
+                'Fork and rewind: a new chat like Fork, and your files go back to how they were after Claude ' +
+                'answered this message (Claude Code restores what it changed with its edit tools). Asks first. ' +
+                'This chat stays as it is.'));
+            for (const button of buttons.get_children())
+                button.child.icon_size = 13;
+            row.add_child(buttons);
+            // Dim until the pointer is over the message, so they don't compete with it.
+            buttons.opacity = 90;
+            bubble.reactive = true;
+            bubble.track_hover = true;
+            bubble.connect('notify::hover', () => {
+                buttons.opacity = bubble.hover ? 255 : 90;
+            });
+        }
+        this._add(bubble, {kind: 'user'});
         this._text = null;
     }
 
@@ -138,7 +177,7 @@ export class ChatView {
             });
             this._text = {raw: '', actor, types: [], shown: [], labels: []};
             this._turnText.push(this._text);
-            this._add(actor);
+            this._add(actor, {dot: new St.Label({text: '●', style_class: 'qa-tool-dot qa-text-dot'})});
         }
         this._text.raw += chunk;
         this._dirty.add(this._text);
@@ -154,14 +193,13 @@ export class ChatView {
 
     // Claude Code panel style: one line per tool call (dot, name, summary); when there is more to see
     // (the command, the lines an edit changes, the output) a click on the line opens it.
-    addTool({id, name, detail, body = [], todos = null, result = []}) {
+    addTool({id, name, detail, body = [], command = '', todos = null, result = [], output = ''}) {
         const box = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style_class: 'qa-tool-box', x_expand: true});
         const row = new St.BoxLayout({style_class: 'qa-tool', x_expand: true});
         const chevron = new St.Icon({icon_name: 'pan-end-symbolic', icon_size: 12, style_class: 'qa-tool-chevron',
             y_align: Clutter.ActorAlign.CENTER});
         const dot = new St.Label({text: '●', style_class: 'qa-tool-dot', y_align: Clutter.ActorAlign.CENTER});
         row.add_child(chevron);
-        row.add_child(dot);
         row.add_child(new St.Label({text: name, style_class: 'qa-tool-name', y_align: Clutter.ActorAlign.CENTER}));
         if (detail) {
             const label = new St.Label({
@@ -180,18 +218,20 @@ export class ChatView {
         });
         box.add_child(header);
 
-        const details = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style_class: 'qa-tool-body', x_expand: true});
+        const details = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style_class: 'qa-tool-sections', x_expand: true});
         details.hide();
         box.add_child(details);
-        const tool = {dot, details, chevron, body, lines: []};
+        const tool = {dot, details, chevron, body, command, lines: []};
         header.connect('clicked', () => {
             if (tool.lines.length === 0)
                 return;
-            details.visible = !details.visible;
-            chevron.icon_name = details.visible ? 'pan-down-symbolic' : 'pan-end-symbolic';
+            this._showDetails(tool, !details.visible);
         });
         this._tools.set(id, tool);
-        this._fillTool(tool, result);
+        this._fillTool(tool, result, output);
+        // A Bash call shows its command and output right away, as the Claude Code panel does; the row still hides them.
+        if (command)
+            this._showDetails(tool, true);
 
         if (todos) {
             const list = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style_class: 'qa-todos', x_expand: true});
@@ -201,17 +241,44 @@ export class ChatView {
             }
             box.add_child(list);
         }
-        this._add(box);
+        this._add(box, {dot});
         this._text = null;
         this.setStatus('Working');
     }
 
-    // The tool's details: its own lines, then its output.
-    _fillTool(tool, result) {
+    _showDetails(tool, visible) {
+        tool.details.visible = visible;
+        tool.chevron.icon_name = visible ? 'pan-down-symbolic' : 'pan-end-symbolic';
+    }
+
+    // The tool's details: its own lines (the command, the change), then its output, each on its own
+    // background with a line between them. A long command or output scrolls instead of growing.
+    _fillTool(tool, result, output = '') {
         tool.lines = [...tool.body, ...result];
         tool.details.destroy_all_children();
-        for (const line of tool.lines)
-            tool.details.add_child(codeLine(line));
+        const sections = [];
+        if (tool.body.length > 0) {
+            // A Bash command is shown whole (the saved lines are clipped); other bodies are their lines.
+            sections.push(tool.command
+                ? ['qa-tool-command', [sectionLabel('IN'), ...codeBlock(wrappedLabel(tool.command, 'qa-code-line qa-line-code'), tool.command,
+                    'Copy this command, ready to paste into a terminal.', 'Copy command')], true]
+                : ['qa-tool-command', tool.body.map(codeLine)]);
+        }
+        if (result.length > 0) {
+            const text = output || result.map(line => line.text).join('\n');
+            const kind = result.some(line => line.kind === 'error') ? 'error' : 'text';
+            sections.push(['qa-tool-output', [sectionLabel('OUT'), ...codeBlock(wrappedLabel(text, `qa-code-line qa-line-${kind}`), text,
+                'Copy this output.', 'Copy output')], true]);
+        }
+        sections.forEach(([styleClass, children, horizontal], index) => {
+            const section = new St.BoxLayout({
+                orientation: horizontal ? Clutter.Orientation.HORIZONTAL : Clutter.Orientation.VERTICAL,
+                x_expand: true,
+                style_class: `qa-tool-section ${styleClass}${sections.length === 1 ? ' qa-tool-solo' : ''}`,
+            });
+            children.forEach(child => section.add_child(child));
+            tool.details.add_child(section);
+        });
         // Only something that can be opened shows the arrow.
         tool.chevron.opacity = tool.lines.length > 0 ? 255 : 0;
     }
@@ -221,7 +288,7 @@ export class ChatView {
      * Allow and Deny buttons; without it (an answered or expired request) it
      * only shows the outcome.
      */
-    addPermission({id, tool, detail, body = [], state}, onDecide) {
+    addPermission({id, tool, detail, body = [], state, always = null, saved = false}, onDecide) {
         const box = new St.BoxLayout({
             orientation: Clutter.Orientation.VERTICAL, style_class: 'qa-permission', x_expand: true,
         });
@@ -237,6 +304,8 @@ export class ChatView {
             box.add_child(changes);
         } else if (detail) {
             box.add_child(wrappedLabel(detail, 'qa-permission-detail'));
+            if (tool === 'Bash' && !detail.endsWith('…')) // a clipped command must not be copied
+                box.add_child(copyButton('Copy command', detail, 'Copies this command to the clipboard, ready to paste into a terminal.'));
         }
         const buttons = new St.BoxLayout({style_class: 'qa-permission-buttons'});
         if (onDecide) {
@@ -248,13 +317,20 @@ export class ChatView {
                 'Refuse. Claude is told you said no and carries on without it.');
             deny.label = 'Deny';
             buttons.add_child(allow);
+            if (always) {
+                const remember = chipButton('Always allow', () => onDecide(true, true),
+                    `Allow this and don't ask again for ${always.label}. Claude Code saves the rule in ${always.where}; ` +
+                    'remove it there to be asked again.');
+                remember.label = 'Always allow';
+                buttons.add_child(remember);
+            }
             buttons.add_child(deny);
             box.add_child(buttons);
         }
         setTooltip(box, `Claude Code asks before ${tool} because the permission mode doesn't allow it by ` +
             'itself. Change the mode with the chip in the toolbar.');
         this._permissions.set(id, {box, title, buttons, tool});
-        this._showPermission(id, state);
+        this._showPermission(id, state, saved);
         this._add(box);
         this._text = null;
     }
@@ -262,6 +338,7 @@ export class ChatView {
     /**
      * A note with a button for each of `actions` ({label, tooltip, run}), such as the ways to
      * sign in. Not part of the saved conversation. `run` may return a promise; a failure shows below.
+     * Returns the note's actor, so the caller can remove it once it has been answered.
      */
     addActions(text, actions) {
         const box = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style_class: 'qa-card qa-card-attention', x_expand: true});
@@ -284,19 +361,20 @@ export class ChatView {
         box.add_child(buttons);
         this._add(box);
         this._text = null;
+        return box;
     }
 
-    resolvePermission(id, state) {
-        this._showPermission(id, state);
+    resolvePermission(id, state, saved = false) {
+        this._showPermission(id, state, saved);
     }
 
-    _showPermission(id, state) {
+    _showPermission(id, state, saved = false) {
         const row = this._permissions.get(id);
         if (!row)
             return;
         row.title.text = {
             pending: `Claude wants to use ${row.tool}`,
-            allowed: `Allowed: ${row.tool}`,
+            allowed: saved ? `Always allowed: ${row.tool}` : `Allowed: ${row.tool}`,
             denied: `Denied: ${row.tool}`,
             expired: `${row.tool}: no answer was given`,
         }[state] ?? row.tool;
@@ -305,12 +383,12 @@ export class ChatView {
     }
 
     /** Marks a tool call as finished (or failed) and adds its output to the details. */
-    finishTool(id, isError, output = []) {
+    finishTool(id, isError, output = [], text = '') {
         const tool = this._tools.get(id);
         if (!tool)
             return;
         tool.dot.add_style_class_name(isError ? 'qa-tool-error' : 'qa-tool-done');
-        this._fillTool(tool, output);
+        this._fillTool(tool, output, text);
     }
 
     /** Shows a pulsing status line at the bottom, or hides it with null. */
@@ -334,6 +412,16 @@ export class ChatView {
             repeatCount: -1,
             autoReverse: true,
         });
+    }
+
+    /** Shows the messages waiting for Claude to finish (see Chat.enqueue), or nothing for an empty list. */
+    setQueued(prompts) {
+        this._queued.visible = prompts.length > 0;
+        if (prompts.length === 0)
+            return;
+        const first = prompts[0].split('\n')[0].slice(0, 80);
+        this._queued.text = `Queued, sent when Claude is done: “${first}”${prompts.length > 1 ? ` and ${prompts.length - 1} more` : ''}. Stop clears the queue.`;
+        this._atBottom = true;
     }
 
     /** kind: 'info' or 'error' */
@@ -373,19 +461,54 @@ export class ChatView {
             row.add_child(label);
         }
         if (row.get_n_children() > 0)
-            this._add(row);
+            this._add(row, {kind: 'end'});
         else
             row.destroy();
+        this._lineOpen = false;
         this._turnText = [];
         this._text = null;
     }
 
-    _add(actor) {
+    // Adds an item to the transcript as a row with the timeline in its left margin: a thin line down
+    // the turn, with a dot beside the items that have one (Claude's text, each tool call). `kind` is
+    // 'user' (full width, starts a new turn), 'end' (the turn's footer: the line stops above it) or
+    // an ordinary item, which the line runs past.
+    _add(actor, {dot = null, kind = 'item'} = {}) {
         if (this._empty) {
             this._empty.destroy();
             this._empty = null;
         }
-        this._box.insert_child_below(actor, this._status);
+        // The gap below an item belongs to the item's own box, so the timeline's line runs through it.
+        const body = new St.BoxLayout({style_class: 'qa-row-body', x_expand: true});
+        actor.x_expand = true;
+        body.add_child(actor);
+        const row = new St.BoxLayout({x_expand: true});
+        if (kind === 'user') {
+            this._lineOpen = false;
+        } else {
+            row.add_child(this._gutter(dot, kind === 'end'));
+        }
+        row.add_child(body);
+        this._box.insert_child_below(row, this._queued);
+    }
+
+    _gutter(dot, ends) {
+        const gutter = new St.Widget({style_class: 'qa-gutter', layout_manager: new Clutter.BinLayout(), x_expand: false, y_expand: true});
+        const line = !ends && (this._lineOpen || dot);
+        if (line) {
+            // The turn's first line starts at its first dot.
+            gutter.add_child(new St.Widget({
+                style_class: this._lineOpen ? 'qa-line' : 'qa-line qa-line-first',
+                x_align: Clutter.ActorAlign.CENTER, x_expand: true, y_expand: true, y_align: Clutter.ActorAlign.FILL,
+            }));
+        }
+        if (dot) {
+            dot.set({x_align: Clutter.ActorAlign.CENTER, x_expand: true, y_align: Clutter.ActorAlign.START, y_expand: true});
+            dot.add_style_class_name('qa-gutter-dot');
+            gutter.add_child(dot);
+            this._lineOpen = true;
+        }
+        return gutter;
     }
 
     // Re-renders a reply while it streams, updating only the labels whose
@@ -400,6 +523,11 @@ export class ChatView {
             text.types = blocks.map(b => b.type);
             text.shown = [];
             text.labels = blocks.map(b => {
+                if (b.type === 'list') {
+                    const list = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style_class: 'qa-list-block', x_expand: true});
+                    text.actor.add_child(list);
+                    return list;
+                }
                 if (b.type !== 'code') {
                     const label = wrappedLabel('', 'qa-text');
                     text.actor.add_child(label);
@@ -428,11 +556,13 @@ export class ChatView {
         }
         text.labels.forEach((label, i) => {
             const b = blocks[i];
-            const content = b.type === 'code' ? b.text : b.markup;
+            const content = b.type === 'code' ? b.text : b.type === 'list' ? JSON.stringify(b.items) : b.markup;
             if (text.shown[i] === content)
                 return;
             text.shown[i] = content;
-            if (b.type === 'code')
+            if (b.type === 'list')
+                fillList(label, b.items);
+            else if (b.type === 'code')
                 label.text = content;
             else
                 label.clutter_text.set_markup(content);
@@ -440,7 +570,57 @@ export class ChatView {
     }
 }
 
+// A list: each item is a marker beside its text, so the lines of a long item start where its text
+// starts (nothing under the marker), and nested items are indented.
+function fillList(list, items) {
+    list.destroy_all_children();
+    for (const {depth, marker, markup} of items) {
+        const row = new St.BoxLayout({style_class: 'qa-list-item', x_expand: true, style: `margin-left: ${depth * 18}px;`});
+        row.add_child(new St.Label({text: marker, style_class: 'qa-list-marker', y_align: Clutter.ActorAlign.START}));
+        const label = wrappedLabel('', 'qa-text');
+        label.clutter_text.set_markup(markup);
+        row.add_child(label);
+        list.add_child(row);
+    }
+}
+
 // One line of a tool's details: a command, a removed or added line, or output.
+// A chip that puts `text` on the clipboard and says so.
+function copyButton(label, text, tooltip) {
+    const button = chipButton(label, () => {
+        St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, text);
+        button.label = 'Copied';
+    }, tooltip);
+    button.label = label;
+    button.x_align = Clutter.ActorAlign.START;
+    return button;
+}
+
+// A command's or output's text beside its copy button. Long text scrolls inside a block that is
+// never shorter or taller than the CSS says; the scrollbar is drawn over the text, so it takes no room.
+function codeBlock(label, text, copyTip, copyName) {
+    const copy = copyIconButton(text, copyTip, {accessibleName: copyName});
+    if (text.split('\n').length <= SCROLL_LINES && text.length <= SCROLL_CHARS)
+        return [label, copy];
+    const scroll = new St.ScrollView({
+        style_class: 'qa-tool-scroll',
+        hscrollbar_policy: St.PolicyType.NEVER,
+        vscrollbar_policy: St.PolicyType.AUTOMATIC,
+        overlay_scrollbars: true,
+        x_expand: true,
+    });
+    // A ScrollView holds a scrollable container, not a bare label.
+    const holder = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, x_expand: true});
+    holder.add_child(label);
+    scroll.set_child(holder);
+    return [scroll, copy];
+}
+
+// "IN" or "OUT" at the start of a command's or output's section, as in the Claude Code panel.
+function sectionLabel(text) {
+    return new St.Label({text, style_class: 'qa-tool-label', y_align: Clutter.ActorAlign.START});
+}
+
 function codeLine({kind, text}) {
     const mark = {add: '+ ', del: '- '}[kind] ?? '';
     const label = wrappedLabel(`${mark}${text}`, `qa-code-line qa-line-${kind}`);

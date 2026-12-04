@@ -13,12 +13,17 @@
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 
+import {runCommand} from '../git.js';
 import {findClaude} from './locate.js';
-import {describePermission, describeTool, resultBody, todosOf, toolBody} from './tools.js';
+import {commandOf, describePermission, describeTool, outputOf, rememberOf, resultBody, todosOf, toolBody} from './tools.js';
 
 const noop = () => {};
 
 const SIGINT = 2;
+// Headless runs keep no file checkpoints unless asked (the terminal and VS Code do). They are what lets
+// rewindFiles put files back; an environment variable, so the request itself, and its prompt cache, are unchanged.
+const CHECKPOINTS = {CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING: '1'};
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 // After Ctrl+C, how long Claude Code gets to save its session and exit before it is killed.
 const STOP_GRACE_SECONDS = 4;
 
@@ -46,19 +51,41 @@ export class ClaudeClient {
     }
 
     /**
+     * Puts the files Claude Code changed in `workingDirectory` back to how they were when user message `messageId`
+     * of session `sessionId` was sent (its checkpoints, which exist for sessions run with checkpointing on: ours
+     * since `ask` switches it on, and the terminal's and VS Code's; a file Claude created since then is removed,
+     * one it changed with a command instead of its edit tools is not restored). Rejects with the CLI's explanation.
+     */
+    async rewindFiles({workingDirectory, sessionId, messageId}) {
+        for (const id of [sessionId, messageId]) {
+            if (!UUID.test(id))
+                throw new Error('Not an id from Claude Code');
+        }
+        const {ok, stdout, stderr} = await runCommand(
+            [...await this.command(), '--resume', sessionId, '--rewind-files', messageId], {cwd: workingDirectory, env: CHECKPOINTS});
+        if (!ok)
+            throw new Error((stderr || stdout).trim().split('\n').pop() || 'Claude Code could not restore the files');
+    }
+
+    /**
      * Runs one request. `content` is the user message as API content blocks
      * (text and images); `addDirs` are extra folders Claude may read. `resume` is the session ID of an earlier request to
-     * continue that conversation, or null for a new one.
+     * continue that conversation, or null for a new one; with `fork` the conversation continues in a new session
+     * and `resume` stays as it was, and with `resumeAt` (an entry id from sessions.js `turnPoints`) the new session
+     * starts from that point of it, not its end.
      * Callbacks:
      *   onInit({sessionId, model, slashCommands, skills, terminalCommands}) once the CLI has started the session,
      *   onText(chunk) for each piece of reply text,
      *   onToolUse({id, name, detail, body, todos}) when Claude starts using a tool (see tools.js),
-     *   onToolResult(id, isError, output) when that tool finishes; `output` is the lines worth showing,
+     *   onToolResult(id, isError, output, text) when that tool finishes; `output` is the lines worth showing and
+     *     `text` the same output whole (up to a limit),
      *   onStatus(text|null) while Claude Code compacts the conversation,
      *   onCompact({trigger, preTokens, postTokens}) after it has,
      *   onRateLimit(info) with the plan's usage windows (rate_limit_event),
-     *   onPermission({tool, detail, body}) → Promise<{allow}> when Claude asks to use a tool the
-     *     permission mode doesn't allow by itself. Without it, such requests are denied.
+     *   onPermission({tool, detail, body, always}) → Promise<{allow, always}> when Claude asks to use a tool the
+     *     permission mode doesn't allow by itself. Without it, such requests are denied. `always` in the
+     *     request ({label, where}) is set when Claude Code can remember an allow-rule for it; answering
+     *     `always: true` with `allow` makes Claude Code save that rule (and not ask again).
      * Callbacks are optional. `persist: false` doesn't save the session.
      * `quick` runs without tools, MCP servers or skills (much smaller
      * requests); `allowCommands` keeps slash commands working in that mode.
@@ -69,7 +96,7 @@ export class ClaudeClient {
      * the conversation can be resumed), waits until it has exited, and rejects with
      * Gio.IOErrorEnum.CANCELLED.
      */
-    async ask({model, effort, permissionMode, workingDirectory, resume,
+    async ask({model, effort, permissionMode, workingDirectory, resume, fork = false, resumeAt = null,
         content, addDirs = [], quick = false, allowCommands = true, persist = true,
         onInit = noop, onText = noop, onToolUse = noop, onToolResult = noop, onStatus = noop,
         onCompact = noop, onRateLimit = noop, onPermission = null, cancellable = null}) {
@@ -92,6 +119,15 @@ export class ClaudeClient {
             argv.push('--effort', effort);
         if (resume)
             argv.push('--resume', resume);
+        if (resume && fork)
+            argv.push('--fork-session'); // a new session that starts as a copy of `resume`
+        if (resume && fork && resumeAt) {
+            // A hidden flag of the CLI (the SDK's resumeSessionAt): the copy keeps only what comes up to and
+            // including that entry. Forking keeps the original's file as it is; resuming in place would add a branch to it.
+            if (!UUID.test(resumeAt))
+                throw new Error('Not a message id from Claude Code');
+            argv.push('--resume-session-at', resumeAt);
+        }
         for (const dir of addDirs)
             argv.push('--add-dir', dir);
         if (!persist)
@@ -109,6 +145,8 @@ export class ClaudeClient {
                 Gio.SubprocessFlags.STDERR_PIPE,
         });
         launcher.set_cwd(workingDirectory || GLib.get_home_dir());
+        if (!quick)
+            launcher.setenv('CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING', '1', true); // no tools in quick mode: nothing to checkpoint
         const proc = launcher.spawnv(argv);
         let killTimerId = 0;
         const cancelId = cancellable?.connect(() => {
@@ -154,6 +192,7 @@ export class ClaudeClient {
             let stopReason = null;
             let result = null;
             let wroteText = false;
+            let retrying = false;
             let model = '';
             // Replies are streamed, except slash-command output, which only
             // arrives as a whole assistant message.
@@ -176,6 +215,11 @@ export class ClaudeClient {
                     onRateLimit(msg.rate_limit_info ?? {});
                 } else if (msg.type === 'system' && msg.subtype === 'status') {
                     onStatus(msg.status === 'compacting' ? 'Compacting the conversation' : null);
+                } else if (msg.type === 'system' && msg.subtype === 'api_retry') {
+                    // The CLI retries failed API calls silently for a long while; without this the
+                    // popup says "Working" until it gives up.
+                    retrying = true;
+                    onStatus(`Can't reach Claude, retrying (${msg.attempt}/${msg.max_retries})`);
                 } else if (msg.type === 'system' && msg.subtype === 'compact_boundary') {
                     const meta = msg.compact_metadata ?? {};
                     onCompact({trigger: meta.trigger ?? 'auto', preTokens: meta.pre_tokens, postTokens: meta.post_tokens});
@@ -192,6 +236,9 @@ export class ClaudeClient {
                     const event = msg.event;
                     if (event.type === 'message_start') {
                         streamed.add(event.message?.id);
+                        if (retrying)
+                            onStatus(null);
+                        retrying = false;
                     } else if (event.type === 'content_block_start' && event.content_block.type === 'text' && wroteText) {
                         onText('\n\n'); // separate text from earlier turns
                     } else if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
@@ -210,7 +257,8 @@ export class ClaudeClient {
                         } else if (block.type === 'tool_use') {
                             toolNames.set(block.id, block.name);
                             onToolUse({id: block.id, name: block.name, detail: describeTool(block),
-                                body: toolBody(block.name, block.input), todos: todosOf(block.name, block.input)});
+                                body: toolBody(block.name, block.input), command: commandOf(block.name, block.input),
+                                todos: todosOf(block.name, block.input)});
                         }
                     }
                 } else if (msg.type === 'user' && !msg.parent_tool_use_id &&
@@ -219,20 +267,24 @@ export class ClaudeClient {
                         if (block.type === 'tool_result') {
                             const name = toolNames.get(block.tool_use_id) ?? '';
                             onToolResult(block.tool_use_id, block.is_error === true,
-                                resultBody(name, block.is_error === true, block.content));
+                                resultBody(name, block.is_error === true, block.content),
+                                outputOf(name, block.is_error === true, block.content));
                         }
                     }
                 } else if (msg.type === 'control_request' && msg.request?.subtype === 'can_use_tool') {
                     const {tool_name: tool, input = {}} = msg.request;
-                    Promise.resolve(onPermission({tool, detail: describePermission(tool, input), body: toolBody(tool, input)}))
+                    const remember = rememberOf(msg.request.permission_suggestions);
+                    Promise.resolve(onPermission({tool, detail: describePermission(tool, input), body: toolBody(tool, input),
+                        always: remember && {label: remember.label, where: remember.where}}))
                         .catch(() => ({allow: false}))
-                        .then(({allow}) => send({
+                        .then(({allow, always}) => send({
                             type: 'control_response',
                             response: {
                                 subtype: 'success',
                                 request_id: msg.request_id,
                                 response: allow
-                                    ? {behavior: 'allow', updatedInput: input}
+                                    ? {behavior: 'allow', updatedInput: input,
+                                        ...always && remember ? {updatedPermissions: remember.rules} : {}}
                                     : {behavior: 'deny', message: 'The user declined this action in the popup.'},
                             },
                         }));

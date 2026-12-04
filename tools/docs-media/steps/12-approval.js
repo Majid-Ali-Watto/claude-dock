@@ -1,5 +1,5 @@
 // Claude asks before writing a file; the buttons are live but nothing is sent anywhere.
-var I = Main.panel.statusArea['claude-quick-ask@learning.local'];
+var I = Main.panel.statusArea['claude-dock@learning.local'];
 var P = I._panel;
 I._settings.set_boolean('quick-mode', false);
 P._switchTo(P._newChat({cwd: '@ROOT@'}));

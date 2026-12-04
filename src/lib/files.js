@@ -16,3 +16,18 @@ export function fileType(path) {
             });
     });
 }
+
+/** Writes `text` to `path` (replacing it); rejects if that fails. */
+export function writeText(path, text) {
+    return new Promise((resolve, reject) => {
+        Gio.File.new_for_path(path).replace_contents_bytes_async(new GLib.Bytes(new TextEncoder().encode(text)), null, false,
+            Gio.FileCreateFlags.REPLACE_DESTINATION, null, (file, res) => {
+                try {
+                    file.replace_contents_finish(res);
+                    resolve();
+                } catch (e) {
+                    reject(e);
+                }
+            });
+    });
+}

@@ -4,6 +4,8 @@
 
 const MAX_LINES = 8;
 const MAX_LINE = 160;
+// What the copy buttons and the scrolling view keep of a command or its output: more than the clipped lines.
+const MAX_FULL = 20000;
 
 /** The first line of what the tool is doing, for the row itself. */
 export function describeTool({input}) {
@@ -18,6 +20,28 @@ export function describePermission(tool, input) {
         (Object.keys(input).length > 0 ? JSON.stringify(input) : '');
     const text = String(detail);
     return text.length > 800 ? `${text.slice(0, 800)}…` : text;
+}
+
+const RULE_FILES = {
+    localSettings: 'this folder\'s .claude/settings.local.json (not shared)',
+    projectSettings: 'this folder\'s .claude/settings.json',
+    userSettings: 'your Claude Code settings',
+};
+
+/**
+ * What "always allow" would save, from the `permission_suggestions` of a can_use_tool request:
+ * {rules, label, where}, or null when Claude Code offers no rule for this action. `rules` are sent
+ * back as `updatedPermissions`, so Claude Code writes the rule itself; only allow-rules are taken, never
+ * a mode change or an extra folder.
+ */
+export function rememberOf(suggestions) {
+    const rules = (Array.isArray(suggestions) ? suggestions : [])
+        .filter(s => s?.type === 'addRules' && s.behavior === 'allow' && Array.isArray(s.rules) && s.rules.length > 0);
+    if (rules.length === 0)
+        return null;
+    const label = rules.flatMap(s => s.rules).map(r => (r.ruleContent ? `${r.toolName}(${r.ruleContent})` : r.toolName)).join(', ');
+    return {rules, label: label.length > 200 ? `${label.slice(0, 200)}…` : label,
+        where: RULE_FILES[rules[0].destination] ?? 'Claude Code\'s settings'};
 }
 
 // `text` as at most MAX_LINES lines of at most MAX_LINE characters, each as {kind, text}.
@@ -36,7 +60,8 @@ function lines(kind, text) {
 export function toolBody(name, input = {}) {
     switch (name) {
     case 'Bash':
-        return [...input.description ? lines('text', input.description) : [], ...lines('code', `$ ${input.command ?? ''}`)];
+        // The description is already the row's summary; the opened body is just the command.
+        return lines('code', `$ ${input.command ?? ''}`);
     case 'Edit':
         return [...lines('del', input.old_string), ...lines('add', input.new_string)];
     case 'MultiEdit':
@@ -48,6 +73,14 @@ export function toolBody(name, input = {}) {
     default:
         return [];
     }
+}
+
+/**
+ * A Bash call's whole command, for the copy button and the scrolling view: the lines of `toolBody` are
+ * clipped to fit the saved history, so a long command copied from them would be cut short.
+ */
+export function commandOf(name, input = {}) {
+    return name === 'Bash' ? String(input.command ?? '').slice(0, MAX_FULL) : '';
 }
 
 /** The to-do list of a TodoWrite call as [{text, status}], or null for any other tool. */
@@ -62,6 +95,11 @@ export function resultText(content) {
     if (typeof content === 'string')
         return content;
     return (content ?? []).filter(block => block.type === 'text').map(block => block.text).join('\n');
+}
+
+/** The same output as one text, for copying and the scrolling view; '' when there is nothing worth showing. */
+export function outputOf(name, isError, content) {
+    return resultBody(name, isError, content).length > 0 ? resultText(content).trim().slice(0, MAX_FULL) : '';
 }
 
 /**

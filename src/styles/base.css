@@ -16,7 +16,12 @@
 .qa-title { font-weight: bold; font-size: 1.05em; max-width: 26em; }
 
 .qa-scroll { max-height: 30em; }
-.qa-transcript { spacing: 12px; padding-right: 6px; }
+.qa-transcript { spacing: 0; }
+.qa-row-body { padding-bottom: 12px; }
+.qa-gutter { width: 22px; }
+.qa-gutter-dot { margin-top: 4px; }
+.qa-line { width: 1px; background-color: rgba(127, 127, 127, 0.4); }
+.qa-line-first { margin-top: 14px; }
 
 .qa-empty {
   padding: 24px 12px;
@@ -32,6 +37,8 @@
 }
 
 .qa-assistant { spacing: 8px; }
+.qa-list-block { spacing: 2px; }
+.qa-list-marker { min-width: 1.4em; }
 .qa-code-block {
   border-radius: 6px;
   background-color: rgba(127, 127, 127, 0.14);
@@ -69,6 +76,8 @@
 .qa-tool-detail { font-family: monospace; opacity: 0.65; }
 
 .qa-status { color: #d97757; font-size: 0.9em; }
+.qa-panel-badge { font-size: 0.85em; font-weight: bold; padding-left: 3px; }
+.qa-queued { color: #d97757; font-size: 0.9em; font-style: italic; }
 
 .qa-notice { font-size: 0.9em; }
 .qa-notice-info { opacity: 0.7; }
@@ -147,15 +156,18 @@
 .qa-title-box { spacing: 6px; }
 
 .qa-body { min-height: 8em; }
-.qa-list { spacing: 2px; padding-right: 6px; }
-.qa-list-row { spacing: 2px; border-radius: 8px; }
+.qa-list { spacing: 0; padding-right: 4px; }
+.qa-list-row { spacing: 0; border-radius: 6px; }
 .qa-list-row:checked { background-color: rgba(127, 127, 127, 0.16); }
-.qa-list-open { padding: 6px 8px; border-radius: 8px; }
+.qa-list-open { padding: 3px 6px; border-radius: 6px; }
 .qa-list-open:hover, .qa-list-open:focus { background-color: rgba(127, 127, 127, 0.2); }
-.qa-list-content { spacing: 8px; }
-.qa-list-dot { font-size: 0.7em; color: transparent; }
+.qa-list-content { spacing: 6px; }
+.qa-list-dot { font-size: 0.6em; color: transparent; }
 .qa-list-dot.qa-list-running { color: #d97757; }
-.qa-list-time { font-size: 0.85em; opacity: 0.6; }
+.qa-list-time { font-size: 0.75em; opacity: 0.6; }
+.qa-list-actions { spacing: 0; }
+.qa-list-action { padding: 3px; border-radius: 5px; }
+.qa-list-action:hover, .qa-list-action:focus { background-color: rgba(127, 127, 127, 0.25); }
 .qa-list-path { font-family: monospace; font-size: 0.9em; }
 .qa-search, .qa-rename {
   padding: 4px 8px;
@@ -164,7 +176,7 @@
   border: 1px solid rgba(127, 127, 127, 0.25);
 }
 .qa-search:focus, .qa-rename:focus { border-color: #3584e4; border-color: -st-accent-color; }
-.qa-search { margin-bottom: 6px; }
+.qa-search { margin-bottom: 3px; padding: 3px 8px; }
 
 .qa-busy { color: #d97757; }
 
@@ -182,12 +194,14 @@
 .qa-plan-figure.qa-bar-warn, .qa-plan-figure.qa-bar-full { font-weight: bold; }
 .qa-plan-status { font-size: 0.75em; opacity: 0.55; }
 .qa-plan-refresh { padding: 3px; }
-.qa-plan-rows { spacing: 6px; padding-top: 4px; }
-.qa-plan-section { spacing: 3px; }
+.qa-plan-rows { spacing: 10px; padding-top: 6px; }
+.qa-plan-section { spacing: 4px; }
 .qa-plan-row { spacing: 8px; }
 .qa-plan-label { font-size: 0.85em; font-weight: bold; }
+.qa-plan-percent { font-size: 0.85em; }
+.qa-plan-percent.qa-bar-warn, .qa-plan-percent.qa-bar-full { font-weight: bold; }
 .qa-plan-reset { font-size: 0.8em; opacity: 0.6; }
-.qa-bar { height: 16px; min-width: 8em; font-size: 0.75em; font-weight: bold; color: #3584e4; color: -st-accent-color; }
+.qa-bar { height: 6px; min-width: 8em; color: #3584e4; color: -st-accent-color; }
 .qa-bar-warn { color: #e5a50a; }
 .qa-bar-full { color: #e01b24; }
 
@@ -195,6 +209,9 @@
 .qa-chips { spacing: 6px; }
 .qa-chips-scroll { padding-bottom: 2px; }
 .qa-user-content { spacing: 6px; }
+.qa-user-actions { spacing: 0; }
+.qa-user-action { padding: 3px; border-radius: 5px; }
+.qa-user-action:hover, .qa-user-action:focus { background-color: rgba(127, 127, 127, 0.25); }
 .qa-attachment {
   spacing: 4px;
   padding: 2px 4px 2px 8px;
@@ -277,6 +294,7 @@
 .qa-manage-row { spacing: 6px; }
 .qa-manage-list { spacing: 2px; padding-right: 6px; }
 .qa-manage-heading { font-size: 0.85em; font-weight: bold; opacity: 0.6; padding: 8px 2px 4px 2px; }
+.qa-list-heading { padding: 6px 6px 2px 6px; }
 .qa-manage-status { padding: 6px 10px; border-radius: 8px; background-color: rgba(127, 127, 127, 0.14); }
 .qa-manage-working { background-color: rgba(53, 132, 228, 0.18); }
 .qa-manage-error { background-color: rgba(224, 27, 36, 0.18); }
@@ -294,6 +312,17 @@
 .qa-tool-header:hover, .qa-tool-header:focus { background-color: rgba(127, 127, 127, 0.14); }
 .qa-tool-chevron { opacity: 0.6; }
 .qa-tool-body { spacing: 0; margin: 2px 0 4px 22px; padding: 6px 8px; border-radius: 8px; background-color: rgba(127, 127, 127, 0.12); }
+.qa-tool-sections { spacing: 0; margin: 2px 0 4px 22px; border: 1px solid rgba(127, 127, 127, 0.4); border-radius: 8px; }
+.qa-tool-section { padding: 6px 8px; }
+.qa-tool-command { background-color: rgba(127, 127, 127, 0.22); border-radius: 7px 7px 0 0; }
+.qa-tool-output { background-color: rgba(127, 127, 127, 0.08); border-top: 1px solid rgba(127, 127, 127, 0.45); border-radius: 0 0 7px 7px; }
+.qa-tool-solo { border-radius: 7px; }
+.qa-tool-output.qa-tool-solo { border-top-width: 0; }
+.qa-tool-label { font-family: monospace; font-size: 0.8em; opacity: 0.5; min-width: 2.4em; margin-right: 8px; }
+.qa-tool-scroll { min-height: 9em; max-height: 20em; }
+.qa-tool-scroll StScrollBar { min-width: 6px; min-height: 6px; }
+.qa-tool-scroll StScrollBar StBin#trough { background-color: transparent; }
+.qa-tool-scroll StScrollBar StButton#vhandle { border-radius: 3px; background-color: rgba(127, 127, 127, 0.55); }
 .qa-code-line { font-family: monospace; font-size: 0.85em; }
 .qa-line-text, .qa-line-more { opacity: 0.7; font-family: inherit; }
 .qa-line-add { background-color: rgba(51, 209, 122, 0.18); }

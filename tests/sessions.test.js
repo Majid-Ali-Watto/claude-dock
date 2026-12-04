@@ -1,4 +1,4 @@
-import {itemsFromTranscript, projectDirName, transcriptTitle} from '../src/lib/claude/sessions.js';
+import {itemsFromTranscript, matchTurns, projectDirName, transcriptTitle, turnsFromTranscript} from '../src/lib/claude/sessions.js';
 import {equal, ok} from './assert.js';
 
 const line = o => JSON.stringify(o);
@@ -20,7 +20,7 @@ const transcript = [
 ].join('\n');
 
 export function foldersAreNamedTheWayClaudeCodeDoes() {
-    equal(projectDirName('/home/majid/Documents/Learning/claude-quick-ask'), '-home-majid-Documents-Learning-claude-quick-ask', 'path');
+    equal(projectDirName('/home/majid/Documents/Learning/claude-dock'), '-home-majid-Documents-Learning-claude-dock', 'path');
     equal(projectDirName('/home/a.b/my_proj'), '-home-a-b-my-proj', 'dots and underscores');
 }
 
@@ -44,4 +44,32 @@ export function commandWrappersAreNotPrompts() {
     const wrapped = JSON.stringify({type: 'user', message: {role: 'user', content: '<command-name>/usage</command-name>'}});
     equal(transcriptTitle(wrapped), '', 'a slash-command record names nothing');
     equal(itemsFromTranscript(wrapped), [], 'and is not a message');
+}
+
+const withIds = [
+    line({type: 'attachment', uuid: 'a0', parentUuid: null}),
+    line({type: 'user', uuid: 'u1', parentUuid: 'a0', message: {role: 'user', content: 'first'}}),
+    line({type: 'assistant', uuid: 'r1', parentUuid: 'u1', message: {id: 'm1', content: [{type: 'text', text: 'one'}]}}),
+    line({type: 'system', uuid: 's1', parentUuid: 'r1'}),
+    line({type: 'user', uuid: 'u2', parentUuid: 's1', message: {role: 'user', content: '<command-name>/compact</command-name>'}}),
+    line({type: 'user', uuid: 'u3', parentUuid: 's1', message: {role: 'user', content: [
+        {type: 'text', text: '<selection>x</selection>'}, {type: 'text', text: 'second'}]}}),
+    line({type: 'user', uuid: 'side', isSidechain: true, parentUuid: null, message: {role: 'user', content: 'subagent'}}),
+    line({type: 'assistant', uuid: 'r3', parentUuid: 'u3', message: {id: 'm3', content: [{type: 'text', text: 'two'}]}}),
+    line({type: 'system', uuid: 's3', parentUuid: 'r3'}),
+].join('\n');
+
+export function findsTheEntriesToContinueFrom() {
+    const {turns, last} = turnsFromTranscript(withIds);
+    equal(turns.map(t => [t.uuid, t.parentUuid]), [['u1', 'a0'], ['u3', 's1']], 'the user\'s messages only, with the entry before each');
+    equal(last, 's3', 'the end of the last turn (a subagent\'s entry does not count)');
+}
+
+export function matchesChatMessagesToTurns() {
+    const {turns} = turnsFromTranscript(withIds);
+    // "second" was sent with attached text, so the saved message is longer; a message with no turn is skipped.
+    const matched = matchTurns(turns, ['first', '/compact', 'second']);
+    equal(matched.map(t => t?.uuid ?? null), ['u1', null, 'u3'], 'in order, skipping what Claude Code did not keep');
+    equal(matchTurns(turns, ['second', 'first']).map(t => t?.uuid ?? null), ['u3', null], 'each is looked for after the one before');
+    equal(matchTurns(turns, ['nothing like it']), [null], 'no match');
 }

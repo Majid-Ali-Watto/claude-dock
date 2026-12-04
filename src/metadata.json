@@ -1,5 +1,5 @@
 {
-  "uuid": "claude-quick-ask@learning.local",
+  "uuid": "claude-dock@learning.local",
   "name": "Claude Dock",
   "description": "A top-bar popup for Claude Code: chat, PR reviews, MCP servers, plugins and skills, with chats shared with the terminal and VS Code.",
   "shell-version": [
@@ -10,7 +10,7 @@
     "49",
     "50"
   ],
-  "settings-schema": "org.gnome.shell.extensions.claude-quick-ask",
+  "settings-schema": "org.gnome.shell.extensions.claude-dock",
   "version": 1,
   "url": "https://github.com/Majid-Ali-Watto/claude-dock"
 }

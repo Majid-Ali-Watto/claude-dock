@@ -1,4 +1,4 @@
-import {describeTool, resultBody, todosOf, toolBody} from '../src/lib/claude/tools.js';
+import {commandOf, describeTool, outputOf, rememberOf, resultBody, todosOf, toolBody} from '../src/lib/claude/tools.js';
 import {equal, ok} from './assert.js';
 
 export function summarisesACall() {
@@ -30,4 +30,25 @@ export function showsOutputOnlyWhenItHelps() {
     equal(resultBody('Edit', false, 'File updated successfully'), [], 'edit success is quiet');
     equal(resultBody('Edit', true, 'string not found')[0].kind, 'error', 'failures are shown');
     equal(resultBody('Bash', false, [{type: 'text', text: 'blocks'}])[0].text, 'blocks', 'content blocks');
+}
+
+export function keepsTheWholeCommandAndOutputForCopying() {
+    const long = Array.from({length: 30}, (_, i) => `line ${i}`).join('\n');
+    equal(commandOf('Bash', {command: long}), long, 'a long command is not clipped');
+    equal(commandOf('Read', {file_path: '/x'}), '', 'only Bash has a command');
+    equal(outputOf('Bash', false, long), long, 'the whole output');
+    equal(outputOf('Edit', false, 'File updated successfully'), '', 'quiet output stays empty');
+    equal(toolBody('Bash', {description: 'List files', command: 'ls'}), [{kind: 'code', text: '$ ls'}], 'no description in the body');
+}
+
+export function remembersOnlyAllowRules() {
+    const rule = {type: 'addRules', rules: [{toolName: 'Bash', ruleContent: 'touch probe.txt'}], behavior: 'allow', destination: 'localSettings'};
+    const remember = rememberOf([rule, {type: 'setMode', mode: 'acceptEdits', destination: 'session'},
+        {type: 'addDirectories', directories: ['/x'], destination: 'session'}]);
+    equal(remember.rules, [rule], 'a mode change or extra folder is never saved');
+    equal(remember.label, 'Bash(touch probe.txt)', 'names the rule');
+    ok(remember.where.includes('settings.local.json'), remember.where);
+    equal(rememberOf([{type: 'addRules', rules: [{toolName: 'Edit'}], behavior: 'deny'}]), null, 'a deny rule is not offered');
+    equal(rememberOf(undefined), null, 'no suggestions');
+    equal(rememberOf([{type: 'addRules', rules: [{toolName: 'Edit'}], behavior: 'allow', destination: 'session'}]).label, 'Edit', 'a whole tool');
 }

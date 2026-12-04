@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <schemalist>
-  <schema id="org.gnome.shell.extensions.claude-quick-ask"
-          path="/org/gnome/shell/extensions/claude-quick-ask/">
+  <schema id="org.gnome.shell.extensions.claude-dock"
+          path="/org/gnome/shell/extensions/claude-dock/">
     <key name="toggle-shortcut" type="as">
       <default><![CDATA[['<Super><Alt>c']]]></default>
       <summary>Shortcut that opens the Claude Dock popup</summary>

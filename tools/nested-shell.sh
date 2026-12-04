@@ -11,12 +11,12 @@
 #   sleep:N     wait N seconds (requests and file loading are asynchronous)
 #   shot:NAME   screenshot to build/shots/NAME.png
 #
-# Example: tools/nested-shell.sh 'js:Main.panel.statusArea["claude-quick-ask@learning.local"].menu.open()' sleep:1 shot:open
+# Example: tools/nested-shell.sh 'js:Main.panel.statusArea["claude-dock@learning.local"].menu.open()' sleep:1 shot:open
 # The Shell's log (and any JS errors) is written to build/nested-shell.log.
 set -eu
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-UUID=claude-quick-ask@learning.local
+UUID=claude-dock@learning.local
 
 if [ "${QA_NESTED_INNER:-}" != 1 ]; then
     # Start again in a clean environment: variables from sandboxes such as the

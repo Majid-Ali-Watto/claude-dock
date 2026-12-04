@@ -9,8 +9,11 @@ import St from 'gi://St';
 
 import {iconButton, setTooltip} from './widgets.js';
 
+// How visible a row's buttons are until the pointer is over it.
+const RESTING_OPACITY = 100;
+
 export class ChatList {
-    constructor({onSelect, onSelectSession, onDelete, onRename, onOpenInVSCode, vscodeIcon}) {
+    constructor({onSelect, onSelectSession, onDelete, onRename, onOpenInVSCode, onShare, onFork, onPin, vscodeIcon}) {
         this._onSelect = onSelect;
         this._onSelectSession = onSelectSession;
         this._sessions = [];
@@ -18,6 +21,9 @@ export class ChatList {
         this._vscodeIcon = vscodeIcon;
         this._onDelete = onDelete;
         this._onRename = onRename;
+        this._onShare = onShare;
+        this._onFork = onFork;
+        this._onPin = onPin;
         this._chats = [];
         this._activeId = null;
         this._box = new St.BoxLayout({
@@ -71,7 +77,8 @@ export class ChatList {
     _matches() {
         const query = this._search.get_text().trim().toLowerCase();
         // Blank chats are listed only while they hold unsent text.
-        return this._chats.filter(c => !c.empty || c.draft.trim()).sort((a, b) => b.updated - a.updated)
+        return this._chats.filter(c => !c.empty || c.draft.trim())
+            .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updated - a.updated)
             .filter(c => !query || chatTitle(c).toLowerCase().includes(query) ||
                 c.prompts.some(p => p.toLowerCase().includes(query)) ||
                 c.items.some(i => typeof i.text === 'string' && i.text.toLowerCase().includes(query)) ||
@@ -97,7 +104,7 @@ export class ChatList {
         for (const chat of shown)
             this._box.add_child(this._row(chat, chat.id === this._activeId));
         if (sessions.length > 0) {
-            const heading = new St.Label({text: 'From Claude Code (VS Code, terminal)', style_class: 'qa-manage-heading'});
+            const heading = new St.Label({text: 'From Claude Code (VS Code, terminal)', style_class: 'qa-manage-heading qa-list-heading'});
             setTooltip(heading, 'Conversations Claude Code has for the folders you use here. Open one to read it ' +
                 'and carry on; it stays the same session, so VS Code and the terminal keep seeing it.');
             this._box.add_child(heading);
@@ -181,25 +188,45 @@ export class ChatList {
                 .format('%c')}. Click to open it and continue the conversation.`);
         row.add_child(open);
 
-        row.add_child(iconButton('document-edit-symbolic', 'Rename chat', () => this._startRename(chat, row, open),
-            'qa-row-button', 'Rename this chat'));
+        // Small, and dim until the pointer is over the row, so the title keeps the space.
+        const small = (icon, name, onClicked, tooltip) => {
+            const button = iconButton(icon, name, onClicked, 'qa-list-action', tooltip);
+            button.child.icon_size = 12;
+            return button;
+        };
+        const pin = small(chat.pinned ? 'starred-symbolic' : 'non-starred-symbolic', chat.pinned ? 'Unpin chat' : 'Pin chat',
+            () => this._onPin(chat), chat.pinned ? 'Unpin this chat: it goes back to its place by date.'
+                : 'Pin this chat to the top of the list.');
+        row.add_child(pin);
 
-        const vscode = iconButton('text-x-generic-symbolic', 'Open in VS Code', () => this._onOpenInVSCode(chat),
-            'qa-row-button', 'Continue this chat in VS Code: its folder opens there and its session resumes in ' +
+        const actions = new St.BoxLayout({style_class: 'qa-list-actions'});
+        actions.add_child(small('document-edit-symbolic', 'Rename chat', () => this._startRename(chat, row, open),
+            'Rename this chat'));
+        const share = small('send-to-symbolic', 'Share chat', () => this._onShare(chat, share),
+            'Share this chat: copy it as Markdown for another person or any AI, or save it as a file.');
+        actions.add_child(share);
+        actions.add_child(small('edit-copy-symbolic', 'Fork chat', () => this._onFork(chat),
+            'Fork this chat: a new chat that starts as a copy of this conversation, so you can try another ' +
+            'direction without changing this one. Claude Code keeps it as its own session. (To fork from an ' +
+            'earlier message, use the buttons on that message.)'));
+        const vscode = small('text-x-generic-symbolic', 'Open in VS Code', () => this._onOpenInVSCode(chat),
+            'Continue this chat in VS Code: its folder opens there and its session resumes in ' +
             'the Claude panel. If Claude is still working in it, it is interrupted first (nothing is lost).');
         vscode.child.gicon = this._vscodeIcon;
-        row.add_child(vscode);
+        actions.add_child(vscode);
+        actions.add_child(small('user-trash-symbolic', 'Delete chat', () => this._onDelete(chat),
+            'Delete this chat from the list (it stops it if running). Claude Code keeps its own ' +
+            'copy of the session, which `claude --resume` can still open.'));
+        row.add_child(actions);
 
-        const remove = new St.Button({
-            style_class: 'qa-icon-button',
-            child: new St.Icon({icon_name: 'user-trash-symbolic', icon_size: 14}),
-            accessible_name: 'Delete chat',
-            can_focus: true,
-        });
-        remove.connect('clicked', () => this._onDelete(chat));
-        setTooltip(remove, 'Delete this chat from the list (it stops it if running). Claude Code keeps its own ' +
-            'copy of the session, which `claude --resume` can still open.');
-        row.add_child(remove);
+        const show = () => {
+            actions.opacity = row.hover ? 255 : RESTING_OPACITY;
+            pin.opacity = chat.pinned || row.hover ? 255 : RESTING_OPACITY;
+        };
+        row.reactive = true;
+        row.track_hover = true;
+        row.connect('notify::hover', show);
+        show();
         return row;
     }
 }

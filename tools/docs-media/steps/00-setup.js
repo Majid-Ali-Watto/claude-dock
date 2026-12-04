@@ -1,4 +1,4 @@
-var I = Main.panel.statusArea['claude-quick-ask@learning.local'];
+var I = Main.panel.statusArea['claude-dock@learning.local'];
 var P = I._panel;
 Main.overview.hide();
 I._settings.set_string('working-directory', '@ROOT@');

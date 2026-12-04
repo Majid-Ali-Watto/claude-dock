@@ -19,7 +19,7 @@ const MAX_INLINE_TEXT_BYTES = 256 * 1024;
 // The API limit is 5 MB of base64, which is 3.75 MB of image.
 const MAX_INLINE_IMAGE_BYTES = 3.5 * 1024 * 1024;
 // Pasted images too large to send inline are saved here for a day.
-const PASTE_DIR = GLib.build_filenamev([GLib.get_user_cache_dir(), 'claude-quick-ask']);
+const PASTE_DIR = GLib.build_filenamev([GLib.get_user_cache_dir(), 'claude-dock']);
 const PASTE_MAX_AGE_MS = 24 * 3600 * 1000;
 
 // src/helpers/filePicker.js, relative to this file (src/lib/chat/).

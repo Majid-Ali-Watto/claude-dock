@@ -1,4 +1,4 @@
-var I = Main.panel.statusArea['claude-quick-ask@learning.local'];
+var I = Main.panel.statusArea['claude-dock@learning.local'];
 var P = I._panel;
 // A review chat with a scripted state (no git or request involved), so the picture doesn't depend on this checkout.
 P._reviewState.path = P._reviewState.repo = '@ROOT@'; // set first, so the chat doesn't read the repository

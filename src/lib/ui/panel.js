@@ -14,10 +14,11 @@ import {attachmentFromImageBytes, attachmentFromPath, attachmentFromText, pickFi
 import {PromptRecall, recentPrompts} from '../chat/promptRecall.js';
 import {PERMISSION_MODES, effortLabel, modelLabel} from '../choices.js';
 import {formatContext, formatTokens} from './format.js';
-import {fileType} from '../files.js';
+import {fileType, writeText} from '../files.js';
 import {branchChoices, isRepository, listBranches, repoStatus, reviewPrompt, sourceChoices} from '../git.js';
 import {fetchNeeded, findPr, parsePrLink, prepareBranches, prepareLink, projectReviewer, removeCopy} from '../review.js';
-import {COMMANDS, chatToMarkdown, findCommand, findTerminal, findVSCode, memoryFiles, openInTerminal, openInVSCode, resolveFolder} from '../commands/catalog.js';
+import {shareFileName, shareMarkdown} from '../chat/share.js';
+import {COMMANDS, findCommand, findTerminal, findVSCode, memoryFiles, openInTerminal, openInVSCode, resolveFolder} from '../commands/catalog.js';
 import {API_KEY_HELP, AUTH_METHODS, INSTALL_ARGV, checkSetup, describeSetup, needsAttention} from '../claude/setup.js';
 import {listSessions, loadSession, sessionUpdated} from '../claude/sessions.js';
 import {ManageView} from './manageView.js';
@@ -29,7 +30,7 @@ import {PlanUsageView} from './planUsageView.js';
 import {NewChatList} from './newChatList.js';
 import {ReviewBar} from './reviewBar.js';
 import {SuggestionList} from './suggestionList.js';
-import {ChipRow, attachmentChip, chipButton, iconButton, setTooltip} from './widgets.js';
+import {ChipRow, attachmentChip, blinkCaret, chipButton, clipboardKeys, contextMenu, iconButton, menuUnder, setTooltip, tripleClickSelects} from './widgets.js';
 
 // Settings behind the per-chat options (a chat's own choice wins over these).
 const OPTION_SETTINGS = {model: 'model', effort: 'effort', permissionMode: 'permission-mode'};
@@ -136,6 +137,10 @@ export class ChatPanel {
                 'The folder new chats start in is set in Settings.';
         });
         header.add_child(folderButton);
+        this._shareButton = iconButton('send-to-symbolic', 'Share chat', () => this._shareMenu(this._active, this._shareButton), '',
+            'Share this chat: copy it as Markdown for another person or any AI (Claude, ChatGPT, …), with ' +
+            'what Claude ran and its output, or only the messages, or save it as a file.');
+        header.add_child(this._shareButton);
         const vscodeButton = iconButton('text-x-generic-symbolic', 'Open in VS Code', () => this._openInVSCode(), '',
             'Continue this chat in VS Code: its folder opens there and this session resumes in the Claude panel, ' +
             'with the whole conversation. If Claude is still working it is interrupted first (nothing is lost), ' +
@@ -169,6 +174,9 @@ export class ChatPanel {
             onDelete: chat => this._delete(chat),
             onRename: (chat, title) => this._rename(chat, title),
             onOpenInVSCode: chat => this._openInVSCode(chat),
+            onShare: (chat, button) => this._shareMenu(chat, button),
+            onFork: chat => this._fork(chat),
+            onPin: chat => this._pin(chat),
             vscodeIcon: icons.vscode,
         });
         this._manage = new ManageView({
@@ -230,6 +238,7 @@ export class ChatPanel {
         });
         const text = this._entry.clutter_text;
         text.single_line_mode = false;
+        blinkCaret(text);
         text.activatable = false;
         text.line_wrap = true;
         text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
@@ -269,6 +278,10 @@ export class ChatPanel {
                 return Clutter.EVENT_STOP;
             return Clutter.EVENT_PROPAGATE;
         });
+        // After the handler above, so a paste of an image or file is tried first.
+        clipboardKeys(text);
+        contextMenu(text);
+        tripleClickSelects(text);
         // The cursor has not always moved yet when text-changed fires.
         text.connect('text-changed', () => {
             this._updateSend();
@@ -355,7 +368,8 @@ export class ChatPanel {
             else
                 this._ask();
         }, 'qa-send', () => this._active.running
-            ? 'Stop Claude. The reply so far is kept.'
+            ? 'Stop Claude. The reply so far is kept. Press Enter to queue the message you typed instead: ' +
+              'it is sent when Claude has finished.'
             : this._canSend()
                 ? 'Send (Enter). Shift+Enter starts a new line.'
                 : 'Type a message or attach something to send it (Enter). Shift+Enter starts a new line.');
@@ -365,10 +379,17 @@ export class ChatPanel {
         box.add_child(inputBox);
 
         this._settingsChangedId = this._settings.connect('changed', () => this._refresh());
-        this._unsubscribe = this._store.subscribe((chat, finished, event) => {
+        this._unsubscribe = this._store.subscribe((chat, finished, event, item) => {
             // The request failed because Claude Code isn't signed in: offer the ways to sign in.
             if (event === 'auth' && chat === this._active)
                 this._checkSetup();
+            // A message's Fork or Rewind button (see Chat.branchAt).
+            if (event === 'fork')
+                this._fork(chat, item);
+            else if (event === 'rewind')
+                this._rewind(chat, item);
+            else if (event === 'fork-rewind')
+                this._forkAndRewind(chat, item);
             this._refresh();
         });
         // A window picks up where its folder's (or repository's) last chat left off.
@@ -652,6 +673,134 @@ export class ChatPanel {
         this._host.reclaim();
     }
 
+    _pin(chat) {
+        chat.pinned = !chat.pinned;
+        this._store.save();
+        this._store.touch();
+    }
+
+    // A new chat that starts as a copy of `chat`, or only of the conversation up to the user message `item` and
+    // Claude's answer to it: Claude Code forks the session when the copy gets its first message.
+    async _fork(chat, item = null) {
+        await chat.ensureLoaded();
+        if (this._destroyed)
+            return;
+        if (!chat.sessionId || !chat.cwd || !chat.sessionKnown) {
+            this._say('Nothing to fork yet: this chat has no conversation saved by Claude Code. Send a message first.');
+            return;
+        }
+        if (chat.running) {
+            this._say('Claude is still working in this chat. Wait for it to finish (or stop it), then fork it.');
+            return;
+        }
+        let resumeAt = null;
+        let end = chat.items.length;
+        if (item) {
+            try {
+                resumeAt = (await chat.turnPoints(item)).after;
+            } catch (e) {
+                this._say(`Can't fork from this message: ${e.message}.`);
+                return;
+            }
+            const next = chat.items.findIndex((i, n) => n > chat.items.indexOf(item) && i.kind === 'user');
+            if (next >= 0)
+                end = next;
+        }
+        if (this._destroyed)
+            return;
+        const copy = this._newChat({
+            sessionId: chat.sessionId, cwd: chat.cwd, title: `Fork of ${chat.title || 'chat'}`.slice(0, 80),
+            items: chat.items.slice(0, end).map(i => ({...i})), extraDirs: [...chat.extraDirs], options: {...chat.options},
+            noFolder: chat.noFolder, context: end === chat.items.length && chat.context ? {...chat.context} : null,
+            syncedAt: chat.syncedAt, lean: true, fork: true, resumeAt,
+        });
+        this._store.save();
+        this._switchTo(copy);
+    }
+
+    // Fork from the user message `item`, and put the files back as that message's turn left them (Claude Code
+    // restores them from its checkpoints). Asks first: it overwrites files, and the fork is made only if that worked.
+    async _forkAndRewind(chat, item) {
+        await chat.ensureLoaded();
+        if (this._destroyed)
+            return;
+        if (chat.running) {
+            this._say('Claude is still working in this chat. Wait for it to finish (or stop it), then fork and rewind.');
+            return;
+        }
+        let points;
+        try {
+            points = await chat.turnPoints(item);
+        } catch (e) {
+            this._say(`Can't fork and rewind from this message: ${e.message}.`);
+            return;
+        }
+        if (!points.next) {
+            // The last message: the files are already as its turn left them.
+            await this._fork(chat, item);
+            this._say('That was the last message, so your files already are as it left them: this is just a fork.');
+            return;
+        }
+        const card = this._sayActions('Fork here and put your files back as they were after Claude answered this ' +
+            'message? Claude Code restores the files it created or edited with its edit tools since then (and ' +
+            'removes the ones it created). Your own later changes to those files are overwritten, and changes ' +
+            'made by commands Claude ran are not undone.', [
+            {label: 'Fork and restore files', tooltip: 'Restore the files, then open the fork in a new chat.',
+                run: async () => {
+                    card.destroy();
+                    if (chat.running) {
+                        this._say('Claude started working in this chat meanwhile. Nothing was changed.');
+                        return;
+                    }
+                    try {
+                        await this._client.rewindFiles({workingDirectory: chat.cwd, sessionId: chat.sessionId, messageId: points.next});
+                    } catch (e) {
+                        this._say(`Claude Code could not restore the files, so nothing was forked: ${e.message}` +
+                            (/checkpoint/i.test(e.message) ? ' Claude Code keeps file checkpoints only for work done ' +
+                                'after this feature was added here, or in the terminal or VS Code.' : ''));
+                        return;
+                    }
+                    await this._fork(chat, item);
+                    this._say('Your files are back as they were after this answer, and this chat continues from there.');
+                }},
+            {label: 'Cancel', tooltip: 'Change nothing.', run: () => card.destroy()},
+        ]);
+    }
+
+    // Goes back to before the user message `item`, which returns to the box to change and send again.
+    async _rewind(chat, item) {
+        if (chat.running) {
+            this._say('Claude is still working in this chat. Stop it first (or wait), then rewind.');
+            return;
+        }
+        let points;
+        try {
+            points = await chat.turnPoints(item);
+        } catch (e) {
+            this._say(`Can't rewind to this message: ${e.message}.`);
+            return;
+        }
+        if (this._destroyed || chat.running)
+            return;
+        const removed = chat.items.slice(chat.items.indexOf(item));
+        const edited = removed.some(i => i.kind === 'tool' && ['Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Bash'].includes(i.name));
+        const text = [item.text, this._active === chat ? this._entry.get_text().trim() : chat.draft.trim()].filter(Boolean).join('\n\n');
+        const attached = (item.attachments ?? []).length > 0;
+        chat.rewindTo(item, points.before);
+        chat.draft = text;
+        if (this._active === chat) {
+            this._showBody('chat');
+            this._entry.set_text(text);
+            this._entry.clutter_text.set_cursor_position(-1);
+            this._entry.grab_key_focus();
+        }
+        this._say('Rewound to before that message; it is in the box to change and send again.' +
+            (attached ? ' Its attachments are not restored: attach them again.' : '') +
+            (edited ? ' Files or commands from the removed part are not undone.' : '') +
+            ' Claude Code still has the longer conversation (see "From Claude Code" in the chat list).');
+        this._store.save();
+    }
+
     _rename(chat, title) {
         chat.title = title;
         if (!chat.empty)
@@ -694,7 +843,8 @@ export class ChatPanel {
             this._startLinkReview(prompt, link, attachments);
             return;
         }
-        if ((!prompt && attachments.length === 0) || chat.running)
+        // A link starts a review, which can't wait in the queue.
+        if ((!prompt && attachments.length === 0) || (link && chat.running))
             return;
         this._entry.set_text('');
         chat.draft = '';
@@ -707,7 +857,7 @@ export class ChatPanel {
     // Sends a message in `chat` with the popup's settings for it.
     _send(chat, prompt, attachments) {
         chat.cwd ??= this._workingDirectory();
-        return chat.send(prompt, attachments, this._client, {
+        return chat.enqueue(prompt, attachments, this._client, {
             model: this._option('model'),
             effort: this._option('effort'),
             permissionMode: this._option('permissionMode'),
@@ -766,13 +916,7 @@ export class ChatPanel {
             this._say('Copied the last reply.');
             return;
         case 'export':
-            if (chat.empty) {
-                this._say('This chat is empty.');
-                return;
-            }
-            St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, chatToMarkdown(chat));
-            this._say('Copied this chat as Markdown.');
-            return;
+            return this._share(chat, 'copy');
         case 'rename':
             if (!argument) {
                 this._openCommand('rename');
@@ -950,6 +1094,44 @@ export class ChatPanel {
     }
 
     // Shows a note in the current chat without saving it.
+    // The share choices under `button`: the chat is Markdown on the clipboard (with or without what Claude ran) or a file.
+    _shareMenu(chat, button) {
+        menuUnder(button, [
+            ['Copy for an AI (with commands and output)', () => this._share(chat, 'copy')],
+            ['Copy the messages only', () => this._share(chat, 'messages')],
+            ['Save as a Markdown file', () => this._share(chat, 'save')],
+        ]);
+    }
+
+    async _share(chat, how) {
+        try {
+            await chat.ensureLoaded(); // a chat opened from the list may still be in Claude Code's file
+            if (chat.empty) {
+                Main.notify('Claude Dock', 'This chat is empty, so there is nothing to share.');
+                return;
+            }
+            const text = shareMarkdown(chat, {
+                tools: how !== 'messages',
+                folder: chat.noFolder ? null : this._chatCwd(chat),
+                model: modelLabel(chat.options?.model || chat.model),
+                sessionId: chat.sessionId,
+            });
+            if (how === 'save') {
+                const dir = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOWNLOAD) ?? GLib.get_home_dir();
+                const path = GLib.build_filenamev([dir, shareFileName(chat)]);
+                await writeText(path, text);
+                Main.notify('Claude Dock', `Saved the chat to ${path.replace(GLib.get_home_dir(), '~')}`);
+                return;
+            }
+            St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, text);
+            Main.notify('Claude Dock', how === 'copy'
+                ? 'Copied the chat as Markdown. Paste it into any AI to continue there.'
+                : 'Copied the messages as Markdown.');
+        } catch (e) {
+            Main.notifyError('Claude Dock', `Could not share the chat: ${e.message}`);
+        }
+    }
+
     _say(text) {
         if (this._body_name !== 'chat')
             this._showBody('chat');
@@ -1018,7 +1200,7 @@ export class ChatPanel {
     _sayActions(text, actions) {
         if (this._body_name !== 'chat')
             this._showBody('chat');
-        this._active.view.addActions(text, actions);
+        return this._active.view.addActions(text, actions);
     }
 
     // Claude Code's sessions for the folders in use, listed under the chats (made in VS Code or the terminal).
@@ -1061,6 +1243,9 @@ export class ChatPanel {
                 this._showBody('chat');
             return;
         }
+        // A fork still points at the original's file, which it must not take its items from.
+        if (chat.fork)
+            return;
         const changed = await sessionUpdated(chat.cwd, chat.sessionId);
         if (!changed || this._destroyed || chat.running || changed <= (chat.syncedAt ?? chat.updated) + SYNC_TOLERANCE_MS)
             return;
@@ -1353,6 +1538,8 @@ export class ChatPanel {
         if (this._destroyed || this._reviewState.path !== path || !repo)
             return;
         this._reviewState.repo = path;
+        // The welcome's starters depend on whether this is a repository.
+        this._active.view.setWelcome(this._welcomeFor(this._active), prompt => this._useStarter(prompt));
         this._reviewRefresh();
     }
 
@@ -1597,6 +1784,7 @@ export class ChatPanel {
             this._list.update(this._listed(), chat.id);
 
         this._updateSend();
+        this._shareButton.visible = !chat.empty;
 
         const mode = this._option('permissionMode');
         this._modeButton.label = MODES.find(([value]) => value === mode)?.[1] ?? mode;
@@ -1643,7 +1831,11 @@ export class ChatPanel {
                 'in VS Code and the terminal.',
             starters: [
                 {label: 'Explain this project', prompt: 'Explain what this project does and how it is organised.'},
-                {label: 'Find improvements', prompt: 'Look through this project and suggest the three most worthwhile improvements.'},
+                // A repository has changes to commit; three chips is what fits in a row.
+                this._reviewState.repo
+                    ? {label: 'Commit message', prompt: 'Write a commit message for my uncommitted changes (the ' +
+                        'staged ones if any are staged). Only write it; do not commit.'}
+                    : {label: 'Find improvements', prompt: 'Look through this project and suggest the three most worthwhile improvements.'},
                 {label: 'Recent changes', prompt: 'Summarise my recent git changes in plain language.'},
             ],
         };

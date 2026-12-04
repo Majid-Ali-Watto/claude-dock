@@ -1,6 +1,6 @@
 import GLib from 'gi://GLib';
 
-import {COMMANDS, chatToMarkdown, findCommand, parseVSCodeWindows, pickVSCodeWindow, resolveFolder, titledVSCodeWindows, vscodeUrl} from '../src/lib/commands/catalog.js';
+import {COMMANDS, findCommand, parseVSCodeWindows, pickVSCodeWindow, resolveFolder, titledVSCodeWindows, vscodeUrl} from '../src/lib/commands/catalog.js';
 import {equal, ok} from './assert.js';
 
 export function catalogIsWellFormed() {
@@ -8,21 +8,6 @@ export function catalogIsWellFormed() {
     equal(names.length, new Set(names).size, 'no duplicate names');
     ok(COMMANDS.every(c => ['local', 'cli', 'terminal'].includes(c.runs)), 'known runs values');
     equal(findCommand('add-dir').takesArgument, true, 'add-dir takes an argument');
-}
-
-export function exportsChatAsMarkdown() {
-    const chat = {
-        title: 'Test',
-        items: [
-            {kind: 'user', text: 'hi', attachments: [{name: 'a.png'}]},
-            {kind: 'tool', name: 'Bash', detail: 'ls', state: 'error'},
-            {kind: 'permission', tool: 'Write', detail: '/tmp/x', state: 'denied'},
-            {kind: 'text', text: 'hello '},
-            {kind: 'end'},
-        ],
-    };
-    equal(chatToMarkdown(chat),
-        '# Test\n\n**You:** [a.png]\n\nhi\n\n> Bash: ls (failed)\n\n> Asked to use Write: /tmp/x (denied)\n\nhello\n', 'markdown');
 }
 
 export async function resolvesFolders() {
@@ -44,7 +29,7 @@ export function vscodeLinkCanTargetAWindow() {
 }
 
 const STATUS = `CPU %\tMem MB\t   PID\tProcess
-    0\t220373321114\t207676\twindow [1] (catalog.js - claude-quick-ask - Visual Studio Code)
+    0\t220373321114\t207676\twindow [1] (catalog.js - claude-dock - Visual Studio Code)
     4\t94445709049\t207932\t     window
     0\t125927612065\t227102\twindow [2] (Welcome - e2e2 - Visual Studio Code)
 |  Window (Welcome - e2e2 - Visual Studio Code)
@@ -53,7 +38,7 @@ const STATUS = `CPU %\tMem MB\t   PID\tProcess
 export function vscodeWindowsAreFoundByFolderName() {
     const windows = parseVSCodeWindows(STATUS);
     equal(windows.map(w => w.id), [1, 2], 'two windows, child processes ignored');
-    equal(pickVSCodeWindow(windows, '/x/claude-quick-ask'), 1, 'by title');
+    equal(pickVSCodeWindow(windows, '/x/claude-dock'), 1, 'by title');
     equal(pickVSCodeWindow(windows, '/tmp/e2e2'), 2, 'by title, folder name only');
     equal(pickVSCodeWindow(windows, '/tmp/other'), null, 'unknown folder, nothing new');
     equal(pickVSCodeWindow(windows, '/tmp/other', [1]), 2, 'unknown folder, one new window');

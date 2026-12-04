@@ -2,8 +2,20 @@ import {highlightMentions, parseMarkdown} from '../src/lib/ui/markdown.js';
 import {equal, ok} from './assert.js';
 
 export function headingsBoldAndInlineCode() {
-    const [block] = parseMarkdown('# Title\nUse `a**b` and **bold** <x>\n- item');
-    equal(block.markup, '<b>Title</b>\nUse <tt>a**b</tt> and <b>bold</b> &lt;x&gt;\n•  item', 'markup');
+    const [block] = parseMarkdown('# Title\nUse `a**b` and **bold** <x>');
+    equal(block.markup, '<b>Title</b>\nUse <tt>a**b</tt> and <b>bold</b> &lt;x&gt;', 'markup');
+}
+
+export function listsKeepTheirMarkersApart() {
+    const blocks = parseMarkdown('Intro\n- one **a**\n  - nested\n    wrapped\n\n- two\nAfter\n1. first\n2) second');
+    equal(blocks.map(b => b.type), ['text', 'list', 'text', 'list'], 'text between lists');
+    equal(blocks[1].items, [
+        {depth: 0, marker: '•', markup: 'one <b>a</b>'},
+        {depth: 1, marker: '•', markup: 'nested wrapped'},
+        {depth: 0, marker: '•', markup: 'two'},
+    ], 'bullets, depth, a wrapped line and a blank line inside');
+    equal(blocks[2].markup, 'After', 'text after the list');
+    equal(blocks[3].items.map(i => i.marker), ['1.', '2)'], 'numbers');
 }
 
 export function fencedCodeAndUnclosedFence() {

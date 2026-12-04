@@ -1,5 +1,5 @@
 var GLib = imports.gi.GLib;
-var I = Main.panel.statusArea['claude-quick-ask@learning.local'];
+var I = Main.panel.statusArea['claude-dock@learning.local'];
 var P = I._panel;
 var Chat = P._active.constructor;
 // Chats in other folders, so the list has something to show (no real paths).

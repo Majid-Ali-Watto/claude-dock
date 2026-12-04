@@ -6,7 +6,7 @@ import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/ex
 
 import {EFFORTS, MODELS, PERMISSION_MODES} from './lib/choices.js';
 
-export default class ClaudeQuickAskPreferences extends ExtensionPreferences {
+export default class ClaudeDockPreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
         const settings = this.getSettings();
         const page = new Adw.PreferencesPage();

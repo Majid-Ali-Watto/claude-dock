@@ -1,4 +1,4 @@
-var I = Main.panel.statusArea['claude-quick-ask@learning.local'];
+var I = Main.panel.statusArea['claude-dock@learning.local'];
 var P = I._panel;
 var c = P._active;
 P._suggestions.hide();

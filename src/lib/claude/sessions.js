@@ -7,7 +7,7 @@ import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 
 import {runCommand} from '../git.js';
-import {describeTool, resultBody, todosOf, toolBody} from './tools.js';
+import {commandOf, describeTool, outputOf, resultBody, todosOf, toolBody} from './tools.js';
 
 // The CLI keeps the end of a huge session only, to bound the time and memory of reading one.
 const MAX_TRANSCRIPT_BYTES = 16 * 1024 * 1024;
@@ -59,6 +59,56 @@ export function transcriptTitle(text) {
     return first ? textOf(first.message.content).split('\n')[0].slice(0, 80) : '';
 }
 
+// What the user typed in a transcript entry, as {text, images}; null for anything else (tool results,
+// subagent and peer messages, the IDE's and Claude Code's own wrappers).
+function promptOf(entry) {
+    if (entry.type !== 'user' || entry.isSidechain || entry.isMeta || !entry.message)
+        return null;
+    const kind = entry.origin?.kind;
+    const content = entry.message.content;
+    const blocks = typeof content === 'string' ? [{type: 'text', text: content}] : content ?? [];
+    const text = kind === undefined || kind === null || kind === 'human' ? textOf(content) : '';
+    const images = blocks.filter(b => b.type === 'image');
+    return text || images.length > 0 ? {text, images} : null;
+}
+
+/**
+ * The user's messages in a transcript with the ids needed to continue from a point in it:
+ * {turns: [{uuid, parentUuid, text}], last}. `parentUuid` is the entry just before the message, which ends the
+ * turn before it, and `last` is the transcript's final entry, which ends the last turn
+ * (`claude --resume-session-at <id>` keeps everything up to and including that entry).
+ */
+export function turnsFromTranscript(text) {
+    const turns = [];
+    let last = null;
+    for (const entry of lines(text)) {
+        if (entry.isSidechain || !entry.uuid)
+            continue;
+        last = entry.uuid;
+        const typed = promptOf(entry);
+        if (typed)
+            turns.push({uuid: entry.uuid, parentUuid: entry.parentUuid ?? null, text: typed.text});
+    }
+    return {turns, last};
+}
+
+/**
+ * For each of the chat's user messages (`texts`, in order), the turn of the transcript it is, or null.
+ * The two lists differ where Claude Code keeps no message (a /compact), and a message sent here may be
+ * shorter than the one saved (attached text is saved with it), so each is looked for further on in the
+ * transcript than the one before.
+ */
+export function matchTurns(turns, texts) {
+    let from = 0;
+    return texts.map(text => {
+        const at = turns.findIndex((t, i) => i >= from && (text === '' ? t.text === '' : t.text.includes(text)));
+        if (at < 0)
+            return null;
+        from = at + 1;
+        return {...turns[at], index: at};
+    });
+}
+
 /**
  * The popup's chat items for a session transcript: what the user said, what
  * Claude answered and the tools it used. Subagent work and Claude Code's own
@@ -94,14 +144,13 @@ export function itemsFromTranscript(text) {
                 if (tool) {
                     tool.state = block.is_error ? 'error' : 'done';
                     tool.result = resultBody(tool.name, block.is_error === true, block.content);
+                    tool.output = outputOf(tool.name, block.is_error === true, block.content);
                 }
             }
-            const kind = entry.origin?.kind;
-            const prompt = kind === undefined || kind === null || kind === 'human' ? textOf(content) : '';
-            const images = blocks.filter(b => b.type === 'image').map(() => ({kind: 'image', name: 'image'}));
-            if (prompt || images.length > 0) {
+            const typed = promptOf(entry);
+            if (typed) {
                 endTurn();
-                items.push({kind: 'user', text: prompt, attachments: images});
+                items.push({kind: 'user', text: typed.text, attachments: typed.images.map(() => ({kind: 'image', name: 'image'}))});
             }
         } else if (entry.type === 'assistant') {
             if (entry.message.usage && entry.message.id)
@@ -114,7 +163,8 @@ export function itemsFromTranscript(text) {
                         items.push({kind: 'text', text: block.text});
                 } else if (block.type === 'tool_use') {
                     const tool = {kind: 'tool', id: block.id, name: block.name, detail: describeTool(block), state: null,
-                        body: toolBody(block.name, block.input), todos: todosOf(block.name, block.input), result: []};
+                        body: toolBody(block.name, block.input), command: commandOf(block.name, block.input),
+                        todos: todosOf(block.name, block.input), result: []};
                     tools.set(block.id, tool);
                     items.push(tool);
                 }
@@ -198,6 +248,30 @@ export async function loadSession(cwd, id) {
         bytes = bytes.slice(bytes.length - MAX_TRANSCRIPT_BYTES);
     const text = new TextDecoder().decode(bytes);
     return {items: itemsFromTranscript(text), title: transcriptTitle(text)};
+}
+
+/**
+ * Where a session can be continued from: the turn of the chat's user message number `userIndex` (0 = the
+ * first) and the ids to resume at. Resolves to {before, after, next}: `before` is the entry that ends the turn
+ * before the message, `after` the one that ends its own turn, and `next` the id of the user message after it
+ * (the files as they were when it was sent are the files as the message's turn left them). Each is null where
+ * there is nothing: `before` for the first message, `after` and `next` for the last. Rejects when the message
+ * isn't in Claude Code's file.
+ */
+export async function turnPoints(cwd, id, userTexts, userIndex) {
+    let bytes = await readFile(sessionFile(cwd, id));
+    const cut = bytes.length > MAX_TRANSCRIPT_BYTES;
+    if (cut)
+        bytes = bytes.slice(bytes.length - MAX_TRANSCRIPT_BYTES);
+    const {turns} = turnsFromTranscript(new TextDecoder().decode(bytes));
+    const turn = matchTurns(turns, userTexts)[userIndex];
+    if (!turn)
+        throw new Error('this message is not in the conversation Claude Code has saved');
+    // Only the end of a huge session is read: its first message in view is not the conversation's first.
+    if (cut && turn.index === 0)
+        throw new Error('this message is too far back in a very long conversation');
+    const next = turns[turn.index + 1];
+    return {before: turn.index > 0 ? turn.parentUuid : null, after: next?.parentUuid ?? null, next: next?.uuid ?? null};
 }
 
 /** When the session's file last changed (ms), or null if there is none. */

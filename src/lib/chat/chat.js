@@ -11,7 +11,7 @@ import Gio from 'gi://Gio';
 
 import {attachmentFromPath, buildMessage, withText} from './attachments.js';
 import {errorNotice, explainError} from '../claude/errors.js';
-import {loadSession, sessionUpdated} from '../claude/sessions.js';
+import {loadSession, sessionUpdated, turnPoints} from '../claude/sessions.js';
 import {mentionedPaths} from '../commands/completions.js';
 import {ChatView} from '../ui/chatView.js';
 import {formatTokens} from '../ui/format.js';
@@ -21,7 +21,7 @@ import {formatTokens} from '../ui/format.js';
  * Code finds no project, settings or files there (and they have no tools
  * anyway). Created when first needed.
  */
-export const CHAT_ONLY_DIR = GLib.build_filenamev([GLib.get_user_data_dir(), 'claude-quick-ask', 'chat-only']);
+export const CHAT_ONLY_DIR = GLib.build_filenamev([GLib.get_user_data_dir(), 'claude-dock', 'chat-only']);
 
 // How many of a chat's messages are kept in its small record, and how much of each.
 const MAX_PROMPTS = 12;
@@ -34,7 +34,7 @@ export class Chat {
      */
     constructor({id = GLib.uuid_string_random(), sessionId = null, title = '', cwd = null, updated = Date.now(),
         items = [], extraDirs = [], context = null, totals = null, options = {}, draft = '', review = false,
-        noFolder = false, syncedAt = null, lean = false, prompts = []}, onChange) {
+        noFolder = false, syncedAt = null, lean = false, prompts = [], pinned = false, fork = false, resumeAt = null}, onChange) {
         this.id = id;
         this.sessionId = sessionId;
         this.title = title;
@@ -47,6 +47,11 @@ export class Chat {
         // Overrides of the Settings defaults for this chat: {model, effort, permissionMode}.
         this.options = options;
         this.draft = draft; // text typed but not sent
+        this.pinned = pinned; // listed above the others
+        // Made with "Fork": `sessionId` is still the original's, and the first message continues it in a new session.
+        this.fork = fork;
+        // With `fork`: the entry of the original session the new one starts from (null: its end). From a message's fork or rewind.
+        this.resumeAt = resumeAt;
         // Made in the PR review window (listed only there).
         this.review = review;
         // A plain conversation: no folder and no tools (it runs without tools, in CHAT_ONLY_DIR).
@@ -71,6 +76,8 @@ export class Chat {
         this._pending = new Map(); // permission item id → resolve({allow})
         this._asked = new Set(); // tools the user was asked about during this request
         this._idleWaiters = []; // resolved when a running request has ended
+        // Messages typed while a request runs: {prompt, attachments, client, options}, sent one after another.
+        this._queue = [];
         this._view = null;
         this._disposed = false;
         this._onChange = onChange;
@@ -152,17 +159,20 @@ export class Chat {
     async send(prompt, attachments, client, options) {
         if (this.running || this._disposed)
             return;
+        // Running from here on, so a message sent while the conversation is still being read is queued.
+        const cancellable = new Gio.Cancellable();
+        this._cancellable = cancellable;
         await this.ensureLoaded();
-        if (this.running || this._disposed)
+        if (this._disposed) {
+            this._cancellable = null;
             return;
+        }
         if (this.noFolder) {
             GLib.mkdir_with_parents(CHAT_ONLY_DIR, 0o700);
             this.cwd = CHAT_ONLY_DIR;
         }
         this.cwd ??= GLib.get_home_dir();
         this._asked.clear();
-        const cancellable = new Gio.Cancellable();
-        this._cancellable = cancellable;
         if (!this.title)
             this.title = (prompt.split('\n')[0] || attachments[0]?.name || '').slice(0, 80);
         this.updated = Date.now();
@@ -179,6 +189,7 @@ export class Chat {
         const quick = Boolean(options.quick) || this.noFolder;
         let usage = null;
         let authFailed = false;
+        let completed = false;
         try {
             const attachedPaths = new Set(attachments.map(a => a.path).filter(Boolean));
             const mentions = await mentionedPaths(prompt, this.cwd);
@@ -195,6 +206,8 @@ export class Chat {
                 allowCommands: prompt.startsWith('/'),
                 workingDirectory: this.cwd,
                 resume: this.sessionId,
+                fork: this.fork,
+                resumeAt: this.resumeAt,
                 ...this._message(prompt, all, quick),
                 cancellable,
                 onStatus: text => this._view?.setStatus(text ?? 'Working'),
@@ -206,6 +219,8 @@ export class Chat {
                 },
                 onInit: ({sessionId, model, ...cliCommands}) => {
                     this.sessionId = sessionId;
+                    this.fork = false;
+                    this.resumeAt = null;
                     this.model = model;
                     this.cliCommands = cliCommands;
                     this._onChange(this, false);
@@ -213,12 +228,13 @@ export class Chat {
                 onPermission: request => this._askPermission(request),
                 onText: text => this._record({kind: 'text', text}),
                 onToolUse: tool => this._record({kind: 'tool', ...tool, state: null}),
-                onToolResult: (id, isError, output) => {
+                onToolResult: (id, isError, output, text) => {
                     const tool = this.items.findLast(i => i.kind === 'tool' && i.id === id);
                     if (tool) {
                         tool.state = isError ? 'error' : 'done';
                         tool.result = output;
-                        this._view?.finishTool(id, isError, output);
+                        tool.output = text;
+                        this._view?.finishTool(id, isError, output, text);
                     }
                 },
             });
@@ -226,6 +242,7 @@ export class Chat {
             const {stopReason} = result;
             const denied = result.denied.filter(tool => !this._asked.has(tool));
             usage = {...result.usage, quick};
+            completed = true;
             this._addUsage(result.usage);
             if (denied.length > 0)
                 this._notice(`Blocked by the permission mode: ${denied.join(', ')}. Click the mode below to change it.`);
@@ -256,7 +273,61 @@ export class Chat {
             this.updated = Date.now();
             if (!this._disposed)
                 this._onChange(this, true, authFailed ? 'auth' : undefined);
+            const next = completed && !this._disposed ? this._queue.shift() : null;
+            if (!next)
+                this._queue.length = 0;
+            this._view?.setQueued(this._queue.map(q => q.prompt));
+            if (next)
+                this.send(next.prompt, next.attachments, next.client, next.options);
         }
+    }
+
+    /**
+     * Sends the message once the running request has finished (at once when none is running). A request that
+     * is stopped or fails drops what is queued behind it: the user is not there to say whether it still makes sense.
+     */
+    enqueue(prompt, attachments, client, options) {
+        if (!this.running)
+            return this.send(prompt, attachments, client, options);
+        this._queue.push({prompt, attachments, client, options});
+        this._view?.setQueued(this._queue.map(q => q.prompt));
+        return Promise.resolve();
+    }
+
+    /** Asks whoever shows the chat to `action` ('fork', 'rewind' or 'fork-rewind') at its user message `item`. */
+    branchAt(action, item) {
+        this._onChange(this, false, action, item);
+    }
+
+    /**
+     * Where Claude Code's session can be continued from for the user message `item`:
+     * {before, after} as sessions.js turnPoints. Rejects when the session isn't saved or doesn't have it.
+     */
+    turnPoints(item) {
+        const users = this.items.filter(i => i.kind === 'user');
+        if (!this.sessionId || !this.cwd || !this.sessionKnown)
+            return Promise.reject(new Error('Claude Code has not saved this conversation yet'));
+        return turnPoints(this.cwd, this.sessionId, users.map(u => u.text), users.indexOf(item));
+    }
+
+    /**
+     * Goes back to before the user message `item`: it and everything after it leave the chat, and the next
+     * message continues from `before` (an entry id, or null when nothing is kept: a new session). The session
+     * Claude Code has stays as it was: the next message starts a copy of it.
+     */
+    rewindTo(item, before) {
+        this.items = this.items.slice(0, this.items.indexOf(item));
+        this.fork = Boolean(before);
+        this.resumeAt = before;
+        if (!before) {
+            this.sessionId = null;
+            this.sessionKnown = false;
+        }
+        this.context = null; // it described the longer conversation
+        this.updated = Date.now();
+        this._view?.actor.destroy();
+        this._view = null;
+        this._onChange(this, true);
     }
 
     /** Replaces what the chat shows with `items` read from its session (it was continued elsewhere). */
@@ -272,6 +343,8 @@ export class Chat {
         if (!this._cancellable)
             return;
         this._denyAll();
+        this._queue.length = 0;
+        this._view?.setQueued([]);
         this._view?.setStatus('Stopping');
         this._cancellable.cancel();
     }
@@ -290,17 +363,18 @@ export class Chat {
         this._onChange(this, false);
     }
 
-    /** Answers the request with this id: allow or deny the action. */
-    decide(id, allow) {
+    /** Answers the request with this id: allow or deny the action; `always` also saves an allow-rule. */
+    decide(id, allow, always = false) {
         const resolve = this._pending.get(id);
         if (!resolve)
             return;
         this._pending.delete(id);
         const item = this.items.findLast(i => i.kind === 'permission' && i.id === id);
         item.state = allow ? 'allowed' : 'denied';
-        this._view?.resolvePermission(id, item.state);
+        item.saved = allow && always && Boolean(item.always);
+        this._view?.resolvePermission(id, item.state, item.saved);
         this._view?.setStatus(this._cancellable ? 'Working' : null);
-        resolve({allow});
+        resolve({allow, always: item.saved});
         this._onChange(this, false);
     }
 
@@ -309,8 +383,8 @@ export class Chat {
             this.decide(id, false);
     }
 
-    _askPermission({tool, detail, body}) {
-        const item = {kind: 'permission', id: GLib.uuid_string_random(), tool, detail, body, state: 'pending'};
+    _askPermission({tool, detail, body, always}) {
+        const item = {kind: 'permission', id: GLib.uuid_string_random(), tool, detail, body, always, state: 'pending'};
         this._asked.add(tool);
         return new Promise(resolve => {
             this._pending.set(item.id, resolve);
@@ -328,11 +402,12 @@ export class Chat {
     }
 
     toJSON() {
-        const {id, sessionId, title, cwd, updated, extraDirs, context, totals, options, draft, review, noFolder, syncedAt} = this;
+        const {id, sessionId, title, cwd, updated, extraDirs, context, totals, options, draft, review, noFolder, syncedAt, pinned, fork, resumeAt} = this;
         // With Claude Code's session file known to exist, that file holds the conversation: not copied here.
-        const lean = Boolean(sessionId) && this.sessionKnown;
+        // (Not for a chat that starts from part of another session: that file holds more than the chat shows.)
+        const lean = Boolean(sessionId) && this.sessionKnown && !fork;
         return {id, sessionId, title, cwd, updated, items: lean ? [] : this.items, extraDirs, context, totals, options,
-            draft, review, noFolder, syncedAt, lean, prompts: lean ? this.prompts : []};
+            draft, review, noFolder, syncedAt, lean, prompts: lean ? this.prompts : [], pinned, fork, resumeAt};
     }
 
     _addUsage(usage) {
@@ -376,7 +451,11 @@ export class Chat {
 function applyItem(chat, view, item) {
     switch (item.kind) {
     case 'user':
-        view.addUser(item.text, item.attachments ?? []);
+        view.addUser(item.text, item.attachments ?? [], {
+            fork: () => chat.branchAt('fork', item),
+            rewind: () => chat.branchAt('rewind', item),
+            forkRewind: () => chat.branchAt('fork-rewind', item),
+        });
         break;
     case 'text':
         view.appendText(item.text);
@@ -384,10 +463,10 @@ function applyItem(chat, view, item) {
     case 'tool':
         view.addTool(item);
         if (item.state)
-            view.finishTool(item.id, item.state === 'error', item.result);
+            view.finishTool(item.id, item.state === 'error', item.result, item.output);
         break;
     case 'permission':
-        view.addPermission(item, item.state === 'pending' ? allow => chat.decide(item.id, allow) : null);
+        view.addPermission(item, item.state === 'pending' ? (allow, always) => chat.decide(item.id, allow, always) : null);
         break;
     case 'notice':
         view.addNotice(item.text, item.level);

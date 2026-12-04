@@ -6,9 +6,9 @@ import Shell from 'gi://Shell';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {QuickAskIndicator} from './ui/indicator.js';
+import {ClaudeDockIndicator} from './ui/indicator.js';
 
-export class QuickAskApp {
+export class ClaudeDockApp {
     /** `reload()` reloads the extension's code; `openPreferences()` opens Settings. */
     constructor({uuid, settings, path, openPreferences, reload}) {
         this._uuid = uuid;
@@ -20,7 +20,7 @@ export class QuickAskApp {
     }
 
     enable() {
-        this._indicator = new QuickAskIndicator({
+        this._indicator = new ClaudeDockIndicator({
             settings: this._settings,
             openPreferences: this._openPreferences,
             reload: this._reload,

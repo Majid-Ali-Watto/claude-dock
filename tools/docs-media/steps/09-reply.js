@@ -1,4 +1,4 @@
-var I = Main.panel.statusArea['claude-quick-ask@learning.local'];
+var I = Main.panel.statusArea['claude-dock@learning.local'];
 var P = I._panel;
 var c = P._active;
 c._record({kind: 'text', text: ' adds the panel button and registers the shortcut:\n\n' +

@@ -1,5 +1,5 @@
 // The file that keeps past chats (and the last known Claude Code command
-// list): $XDG_DATA_HOME/claude-quick-ask/history.json.
+// list): $XDG_DATA_HOME/claude-dock/history.json.
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 
@@ -8,7 +8,7 @@ const MAX_SAVED_CHATS = 50;
 /** Saves chats to a JSON file in the user's data folder. */
 export class ChatHistory {
     constructor() {
-        const dir = GLib.build_filenamev([GLib.get_user_data_dir(), 'claude-quick-ask']);
+        const dir = GLib.build_filenamev([GLib.get_user_data_dir(), 'claude-dock']);
         this._file = Gio.File.new_for_path(GLib.build_filenamev([dir, 'history.json']));
         this._dir = dir;
         this._saving = false;
@@ -55,7 +55,7 @@ export class ChatHistory {
     /** Saves the non-empty chats, newest first. Writes one at a time so the newest snapshot wins. */
     save(chats, {cliCommands = null, folders = [], reviewRepo = null} = {}) {
         const saved = chats.filter(c => !c.empty)
-            .sort((a, b) => b.updated - a.updated)
+            .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updated - a.updated)
             .slice(0, MAX_SAVED_CHATS);
         this._pending = JSON.stringify({version: 1, chats: saved, cliCommands, folders, reviewRepo});
         if (!this._saving)
