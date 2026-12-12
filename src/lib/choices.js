@@ -54,3 +54,22 @@ export function effortLabel(value) {
         return 'Default effort';
     return `${EFFORTS.find(([v]) => v === value)?.[1] ?? value} effort`;
 }
+
+// The order the popup's mode button cycles through, with its short label.
+export const MODE_CYCLE = [
+    ['auto', 'Auto mode'],
+    ['acceptEdits', 'Accept edits'],
+    ['plan', 'Plan mode'],
+    ['manual', 'Ask first'],
+];
+
+/** The short label of a permission mode (unknown ones as they are). */
+export function modeLabel(value) {
+    return MODE_CYCLE.find(([v]) => v === value)?.[1] ?? value;
+}
+
+/** The permission mode after `value` on the mode button. */
+export function nextMode(value) {
+    const current = MODE_CYCLE.findIndex(([v]) => v === value);
+    return MODE_CYCLE[(current + 1) % MODE_CYCLE.length][0];
+}

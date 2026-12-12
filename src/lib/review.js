@@ -5,7 +5,8 @@
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 
-import {fileType} from './files.js';
+import {projectDirName, projectDirNames, removeProjectDir} from './claude/sessions.js';
+import {fileType, listFolder} from './files.js';
 import {repoStatus, runCommand, runGit, switchBranch} from './git.js';
 
 // Branches the review rules keep (fetched, and shown in the branch lists).
@@ -20,7 +21,10 @@ const PROJECT_REVIEWERS = [
     {kind: 'command', name: 'review-pr', file: '.claude/commands/review-pr.md'},
 ];
 
-// Copies made for reviews live here, and are removed when their review ends.
+// Copies made for reviews live here. A copy stays while a chat works in it, so follow-up questions
+// resume the review's session there; it is removed with its last chat, with Claude Code's sessions in it.
+const SAFE_BRANCH = /^[\w./@+#-]+$/;
+
 export const REVIEWS_ROOT = GLib.build_filenamev([GLib.get_user_cache_dir(), 'claude-dock', 'reviews']);
 
 /** The repository's own PR reviewer ({kind, name}), or null if it has none. */
@@ -30,6 +34,21 @@ export async function projectReviewer(repo) {
             return {kind: reviewer.kind, name: reviewer.name};
     }
     return null;
+}
+
+// What a repository configures Claude Code with: settings (hooks, permission rules), commands and agents (which
+// can allow tools and run shell lines), skills, and MCP servers. `claude -p` has no folder-trust prompt, so a copy
+// of someone else's repository must not apply them unasked.
+const PROJECT_SETTINGS = ['.claude/', '.mcp.json'];
+
+/** What of PROJECT_SETTINGS `repo` has (paths relative to it): it would apply to a session there. */
+export async function projectSettings(repo) {
+    const found = [];
+    for (const file of PROJECT_SETTINGS) {
+        if (await fileType(GLib.build_filenamev([repo, file.replace(/\/$/, '')])) !== null)
+            found.push(file);
+    }
+    return found;
 }
 
 /** True if the review rules keep the branch `name` (`extra` are named by a link or chosen). */
@@ -154,6 +173,12 @@ export async function findPr(cwd, head, base) {
  */
 export async function prepareBranches(cwd, {base = null, head = null}) {
     const wanted = [...new Set([base, head].filter(Boolean))];
+    // A name from a link or from origin goes into git's arguments, where a leading dash would be an option, and
+    // into the message to Claude, which may copy it into a shell command: only ordinary characters.
+    const bad = wanted.find(name => name.startsWith('-') || !SAFE_BRANCH.test(name));
+    if (bad)
+        throw new Error(`Refusing the branch name ${bad}: it ${bad.startsWith('-') ? 'starts with "-"'
+            : 'has characters a shell would act on (only letters, digits and . _ / @ + # - are taken)'}.`);
     await fetchNeeded(cwd, wanted);
     const status = await repoStatus(cwd);
     if (head && head !== status.branch && status.changes > 0)
@@ -220,14 +245,39 @@ async function cloneRepo(owner, repo, dest) {
         throw new Error(`Could not copy ${owner}/${repo}: ${stderr || 'gh failed'}`);
 }
 
-/** Deletes one review copy. Refuses any path outside REVIEWS_ROOT. */
+/** Deletes one review copy and Claude Code's sessions in it. Refuses any path outside REVIEWS_ROOT. */
 export async function removeCopy(path) {
-    if (!path || !path.startsWith(`${REVIEWS_ROOT}/`))
+    if (!isReviewCopy(path))
         throw new Error(`Not a review copy: ${path}`);
     await runCommand(['rm', '-rf', '--', path], {timeoutMs: 5 * 60 * 1000});
+    await removeProjectDir(projectDirName(path));
 }
 
-/** Deletes every review copy (none can be in use when the extension starts). */
-export async function removeReviewCopies() {
-    await runCommand(['rm', '-rf', '--', REVIEWS_ROOT], {timeoutMs: 5 * 60 * 1000});
+/**
+ * Deletes the review copies no folder in `inUse` points at, and Claude Code's sessions for every copy that
+ * is gone (none of them is in use when the extension starts). `root` is REVIEWS_ROOT but in tests.
+ */
+export async function removeUnusedCopies(inUse, root = REVIEWS_ROOT) {
+    const used = new Set(inUse);
+    for (const name of await listFolder(root)) {
+        const path = GLib.build_filenamev([root, name]);
+        if (!used.has(path))
+            await runCommand(['rm', '-rf', '--', path], {timeoutMs: 5 * 60 * 1000});
+    }
+    const prefix = projectDirName(`${root}/`);
+    const usedNames = new Set([...used].filter(Boolean).map(projectDirName));
+    for (const name of await projectDirNames()) {
+        if (name.startsWith(prefix) && name.length > prefix.length && !usedNames.has(name))
+            await removeProjectDir(name);
+    }
+}
+
+/**
+ * True for a folder that is a review copy: a folder directly in REVIEWS_ROOT, written plainly (no "..",
+ * since the path may come from the saved history and is deleted with rm -rf).
+ */
+export function isReviewCopy(path, root = REVIEWS_ROOT) {
+    if (typeof path !== 'string' || !path.startsWith(`${root}/`))
+        return false;
+    return GLib.canonicalize_filename(path, null) === path && GLib.path_get_dirname(path) === root;
 }

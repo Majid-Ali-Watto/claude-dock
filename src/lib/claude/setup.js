@@ -34,7 +34,7 @@ export const AUTH_METHODS = [
         tooltip: 'Opens your browser: Claude Pro, Max, Team or Enterprise.'},
     {id: 'console', label: 'Sign in with the Anthropic Console', args: ['auth', 'login', '--console'],
         tooltip: 'Opens your browser: pay per use through an Anthropic Console account.'},
-    {id: 'sso', label: 'Sign in with SSO', args: ['auth', 'login', '--sso'],
+    {id: 'sso', label: 'Sign in with your company login (SSO)', args: ['auth', 'login', '--sso'],
         tooltip: 'Opens your browser: your organisation\'s single sign-on.'},
 ];
 
@@ -95,7 +95,7 @@ export function describeSetup({argv, version, signedIn: isSignedIn, missing}, pr
     if (!argv) {
         lines.push(problem ?? 'Claude Code isn\'t installed yet. It\'s the program this popup talks to.');
         lines.push('The button below installs it for you in a terminal (Anthropic\'s installer) and then helps you ' +
-            'sign in. Installed it some other way? Set where it is in Settings, or type /setup install.');
+            'sign in. Installed it some other way? Set its command in Settings (Claude command).');
     } else if (!version) {
         lines.push(`Claude Code is at ${argv.join(' ')}, but it didn't start. Check the Claude command in Settings.`);
     } else {

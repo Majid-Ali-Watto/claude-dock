@@ -7,7 +7,8 @@ import GLib from 'gi://GLib';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 
-import {iconButton, setTooltip} from './widgets.js';
+import {setTooltip} from '../widgets/tooltip.js';
+import {iconButton} from '../widgets/widgets.js';
 
 // How visible a row's buttons are until the pointer is over it.
 const RESTING_OPACITY = 100;
@@ -26,6 +27,10 @@ export class ChatList {
         this._onPin = onPin;
         this._chats = [];
         this._activeId = null;
+        // A row being renamed or asking to confirm a delete: updates wait until it is done,
+        // since rebuilding the rows would throw away what is typed there.
+        this._editing = false;
+        this._renderPending = false;
         this._box = new St.BoxLayout({
             orientation: Clutter.Orientation.VERTICAL,
             style_class: 'qa-list',
@@ -91,6 +96,11 @@ export class ChatList {
     }
 
     _render() {
+        if (this._editing) {
+            this._renderPending = true;
+            return;
+        }
+        this._renderPending = false;
         this._box.destroy_all_children();
         const shown = this._matches();
         const sessions = this._sessionMatches();
@@ -118,9 +128,11 @@ export class ChatList {
         const title = new St.Label({text: session.title, x_expand: true, y_align: Clutter.ActorAlign.CENTER});
         title.clutter_text.ellipsize = Pango.EllipsizeMode.END;
         content.add_child(title);
-        content.add_child(new St.Label({
-            text: GLib.path_get_basename(session.cwd), style_class: 'qa-list-time', y_align: Clutter.ActorAlign.CENTER,
-        }));
+        const folder = new St.Label({
+            text: GLib.path_get_basename(session.cwd), style_class: 'qa-list-time qa-list-folder', y_align: Clutter.ActorAlign.CENTER,
+        });
+        folder.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        content.add_child(folder);
         content.add_child(new St.Label({
             text: relativeTime(session.updated), style_class: 'qa-list-time', y_align: Clutter.ActorAlign.CENTER,
         }));
@@ -135,6 +147,7 @@ export class ChatList {
     // Swaps the row's title for a text box; Enter keeps the new name, Escape or leaving cancels.
     _startRename(chat, row, open) {
         const entry = new St.Entry({text: chat.title ?? '', style_class: 'qa-rename', x_expand: true, can_focus: true});
+        this._editing = true;
         open.hide();
         row.insert_child_at_index(entry, 0);
         entry.grab_key_focus();
@@ -144,6 +157,7 @@ export class ChatList {
             if (done)
                 return;
             done = true;
+            this._editing = false;
             const title = entry.get_text().trim();
             if (save && title)
                 this._onRename(chat, title);
@@ -158,6 +172,53 @@ export class ChatList {
             finish(false);
             return Clutter.EVENT_STOP; // not the popup's own Escape
         });
+    }
+
+    // Swaps the row's buttons for "Delete?  Delete  Cancel"; Escape or leaving cancels.
+    _confirmDelete(chat, row, actions) {
+        this._editing = true;
+        actions.hide();
+        const ask = new St.BoxLayout({style_class: 'qa-list-actions'});
+        ask.add_child(new St.Label({
+            text: chat.running ? 'Stop and delete?' : 'Delete?', style_class: 'qa-list-time', y_align: Clutter.ActorAlign.CENTER,
+        }));
+        const button = (label, tooltip, onClicked) => {
+            const b = new St.Button({label, style_class: 'qa-chip', can_focus: true, accessible_name: label});
+            setTooltip(b, tooltip);
+            b.connect('clicked', onClicked);
+            ask.add_child(b);
+            return b;
+        };
+        let done = false;
+        const finish = remove => {
+            if (done)
+                return;
+            done = true;
+            this._editing = false;
+            if (remove) {
+                this._onDelete(chat);
+            } else {
+                ask.destroy();
+                actions.show();
+                if (this._renderPending)
+                    this._render();
+            }
+        };
+        const yes = button('Delete', chat.review ? 'Delete this chat, its Claude Code session and its temporary copy.'
+            : 'Delete this chat from the list.', () => finish(true));
+        button('Cancel', 'Keep this chat.', () => finish(false));
+        ask.connect('key-press-event', (_actor, event) => {
+            if (event.get_key_symbol() !== Clutter.KEY_Escape)
+                return Clutter.EVENT_PROPAGATE;
+            finish(false);
+            return Clutter.EVENT_STOP;
+        });
+        ask.connect('notify::mapped', () => {
+            if (!ask.mapped)
+                finish(false);
+        });
+        row.add_child(ask);
+        yes.grab_key_focus();
     }
 
     _row(chat, active) {
@@ -192,6 +253,9 @@ export class ChatList {
         const small = (icon, name, onClicked, tooltip) => {
             const button = iconButton(icon, name, onClicked, 'qa-list-action', tooltip);
             button.child.icon_size = 12;
+            // Seen in full while the keyboard is on them, not only under the pointer.
+            button.connect('key-focus-in', () => show());
+            button.connect('key-focus-out', () => show());
             return button;
         };
         const pin = small(chat.pinned ? 'starred-symbolic' : 'non-starred-symbolic', chat.pinned ? 'Unpin chat' : 'Pin chat',
@@ -214,14 +278,17 @@ export class ChatList {
             'the Claude panel. If Claude is still working in it, it is interrupted first (nothing is lost).');
         vscode.child.gicon = this._vscodeIcon;
         actions.add_child(vscode);
-        actions.add_child(small('user-trash-symbolic', 'Delete chat', () => this._onDelete(chat),
-            'Delete this chat from the list (it stops it if running). Claude Code keeps its own ' +
-            'copy of the session, which `claude --resume` can still open.'));
+        actions.add_child(small('user-trash-symbolic', 'Delete chat', () => this._confirmDelete(chat, row, actions),
+            chat.review ? 'Delete this review chat (it stops it if running). Its Claude Code session, and its ' +
+                'temporary copy of the repository if it has one, are deleted too.'
+                : 'Delete this chat from the list (it stops it if running). Claude Code keeps its own ' +
+                'copy of the session, which `claude --resume` can still open.'));
         row.add_child(actions);
 
         const show = () => {
-            actions.opacity = row.hover ? 255 : RESTING_OPACITY;
-            pin.opacity = chat.pinned || row.hover ? 255 : RESTING_OPACITY;
+            const near = row.hover || [pin, ...actions.get_children()].some(b => b.has_key_focus());
+            actions.opacity = near ? 255 : RESTING_OPACITY;
+            pin.opacity = chat.pinned || near ? 255 : RESTING_OPACITY;
         };
         row.reactive = true;
         row.track_hover = true;

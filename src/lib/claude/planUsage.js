@@ -124,12 +124,13 @@ export function windowsFromRateLimit(info) {
  * Windows from `/usage` output, whose lines look like
  *   Current session: 55% used · resets Nov 29, 7:59am (Asia/Karachi)
  *   Current week (all models): 14% used · resets Dec 6, 12:59am (Asia/Karachi)
+ * Newer Claude Code versions add parts between them, as in "44% used · 2h 27m of 5h · resets …".
  * `now` (ms) is used to fill in the year or the day when they're left out.
  */
 export function parseUsageText(text, now = Date.now()) {
     const windows = [];
     for (const line of text.split('\n')) {
-        const m = line.trim().match(/^Current (session|week)(?: \(([^)]+)\))?: (\d+)% used(?: · resets (.+?))?(?: \([^)]*\))?$/);
+        const m = line.trim().match(/^Current (session|week)(?: \(([^)]+)\))?: (\d+)% used(?: · (?!resets )[^·]*)*(?: · resets (.+?))?(?: \([^)]*\))?$/);
         if (!m)
             continue;
         const [, kind, scope, percent, resets] = m;

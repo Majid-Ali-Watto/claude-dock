@@ -1,8 +1,8 @@
 import GLib from 'gi://GLib';
 
 import {runCommand, runGit} from '../src/lib/git.js';
-import {findLocalCopy, fetchNeeded, githubRepo, keepsBranch, parsePrLink, prepareBranches, projectReviewer, removeCopy}
-    from '../src/lib/review.js';
+import {findLocalCopy, fetchNeeded, githubRepo, isReviewCopy, keepsBranch, parsePrLink, prepareBranches, projectReviewer,
+    removeCopy, removeUnusedCopies} from '../src/lib/review.js';
 import {equal, ok} from './assert.js';
 
 export function keepsTheReviewRulesBranches() {
@@ -11,6 +11,29 @@ export function keepsTheReviewRulesBranches() {
     for (const name of ['MAR-10', 'releasefoo', 'wip/thing', 'feature']) // "feature" alone is not "feature/*"
         equal(keepsBranch(name), false, `${name} is dropped`);
     ok(keepsBranch('MAR-10', ['MAR-10']), 'a branch named by a link is kept');
+}
+
+export function reviewCopiesAreOnlyPlainFoldersInTheRoot() {
+    const root = '/c/reviews';
+    ok(isReviewCopy('/c/reviews/o-r-1', root), 'a copy');
+    ok(!isReviewCopy('/c/reviews/../../home/u', root), 'no ..');
+    ok(!isReviewCopy('/c/reviews/o-r-1/sub', root), 'not a folder inside a copy');
+    ok(!isReviewCopy('/c/reviews/', root), 'not the root');
+    ok(!isReviewCopy('/c/reviewsx/a', root), 'not a sibling');
+    ok(!isReviewCopy(null, root), 'no path');
+}
+
+export async function refusesBranchNamesThatLookLikeOptions() {
+    let error = null;
+    await prepareBranches('/nonexistent', {base: 'main', head: '--upload-pack=x'}).catch(e => {
+        error = e;
+    });
+    ok(/starts with "-"/.test(error?.message ?? ''), 'refused before git runs');
+    error = null;
+    await prepareBranches('/nonexistent', {base: 'main', head: 'x$(touch y)'}).catch(e => {
+        error = e;
+    });
+    ok(/a shell would act on/.test(error?.message ?? ''), 'shell characters refused');
 }
 
 export function readsPrLinks() {
@@ -111,5 +134,40 @@ export async function findsTheRepositoriesOwnReviewer() {
         equal(await projectReviewer(root), {kind: 'agent', name: 'pr-reviewer'}, 'the agent comes first');
     } finally {
         GLib.spawn_sync(null, ['rm', '-rf', '--', root], null, GLib.SpawnFlags.SEARCH_PATH, null);
+    }
+}
+
+export async function removesOnlyUnusedCopies() {
+    const root = GLib.dir_make_tmp('qa-copies-XXXXXX');
+    const config = GLib.dir_make_tmp('qa-config-XXXXXX');
+    const savedConfig = GLib.getenv('CLAUDE_CONFIG_DIR');
+    GLib.setenv('CLAUDE_CONFIG_DIR', config, true);
+    const projects = GLib.build_filenamev([config, 'projects']);
+    const dirOf = name => GLib.build_filenamev([projects, `${root}/${name}`.replace(/[^a-zA-Z0-9]/g, '-')]);
+    const id = '11111111-2222-3333-4444-555555555555';
+    const exists = path => GLib.file_test(path, GLib.FileTest.EXISTS);
+    try {
+        for (const name of ['used', 'unused'])
+            GLib.mkdir_with_parents(GLib.build_filenamev([root, name, 'src']), 0o700);
+        for (const name of ['used', 'unused', 'gone'])
+            GLib.mkdir_with_parents(dirOf(name), 0o700);
+        GLib.file_set_contents(GLib.build_filenamev([dirOf('gone'), `${id}.jsonl`]), '{}');
+        GLib.mkdir_with_parents(GLib.build_filenamev([config, 'file-history', id]), 0o700);
+        GLib.mkdir_with_parents(GLib.build_filenamev([projects, '-home-someone-project']), 0o700);
+
+        await removeUnusedCopies([GLib.build_filenamev([root, 'used']), null], root);
+        ok(exists(GLib.build_filenamev([root, 'used', 'src'])), 'a copy a chat works in stays');
+        ok(exists(dirOf('used')), 'and so do its sessions');
+        ok(!exists(GLib.build_filenamev([root, 'unused'])), 'a copy no chat uses is removed');
+        ok(!exists(dirOf('unused')) && !exists(dirOf('gone')), 'with the sessions of every copy that is gone');
+        ok(!exists(GLib.build_filenamev([config, 'file-history', id])), 'and their file checkpoints');
+        ok(exists(GLib.build_filenamev([projects, '-home-someone-project'])), 'other projects\' sessions are kept');
+        await removeUnusedCopies([], GLib.build_filenamev([root, 'missing']));
+    } finally {
+        if (savedConfig === null)
+            GLib.unsetenv('CLAUDE_CONFIG_DIR');
+        else
+            GLib.setenv('CLAUDE_CONFIG_DIR', savedConfig, true);
+        GLib.spawn_sync(null, ['rm', '-rf', '--', root, config], null, GLib.SpawnFlags.SEARCH_PATH, null);
     }
 }

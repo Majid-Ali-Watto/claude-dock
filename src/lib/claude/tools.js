@@ -14,12 +14,15 @@ export function describeTool({input}) {
     return String(detail).split('\n')[0].slice(0, 200);
 }
 
-/** What the user is asked to approve, as one line. Shown up to a limit because they decide on exactly this. */
+/**
+ * What the user is asked to approve. Shown whole (up to the same generous limit as the copy buttons): they
+ * decide on exactly this, so a long command must not hide its tail behind a cut.
+ */
 export function describePermission(tool, input) {
     const detail = input.command ?? input.file_path ?? input.url ?? input.path ??
         (Object.keys(input).length > 0 ? JSON.stringify(input) : '');
     const text = String(detail);
-    return text.length > 800 ? `${text.slice(0, 800)}…` : text;
+    return text.length > MAX_FULL ? `${text.slice(0, MAX_FULL)}…` : text;
 }
 
 const RULE_FILES = {
@@ -39,9 +42,10 @@ export function rememberOf(suggestions) {
         .filter(s => s?.type === 'addRules' && s.behavior === 'allow' && Array.isArray(s.rules) && s.rules.length > 0);
     if (rules.length === 0)
         return null;
+    // All of it, never cut: the user agrees to exactly these rules.
     const label = rules.flatMap(s => s.rules).map(r => (r.ruleContent ? `${r.toolName}(${r.ruleContent})` : r.toolName)).join(', ');
-    return {rules, label: label.length > 200 ? `${label.slice(0, 200)}…` : label,
-        where: RULE_FILES[rules[0].destination] ?? 'Claude Code\'s settings'};
+    const where = [...new Set(rules.map(s => RULE_FILES[s.destination] ?? 'Claude Code\'s settings'))].join(' and ');
+    return {rules, label, where};
 }
 
 // `text` as at most MAX_LINES lines of at most MAX_LINE characters, each as {kind, text}.
@@ -64,8 +68,13 @@ export function toolBody(name, input = {}) {
         return lines('code', `$ ${input.command ?? ''}`);
     case 'Edit':
         return [...lines('del', input.old_string), ...lines('add', input.new_string)];
-    case 'MultiEdit':
-        return (input.edits ?? []).slice(0, 3).flatMap(edit => [...lines('del', edit.old_string), ...lines('add', edit.new_string)]);
+    case 'MultiEdit': {
+        const edits = input.edits ?? [];
+        const shown = edits.slice(0, 3).flatMap(edit => [...lines('del', edit.old_string), ...lines('add', edit.new_string)]);
+        if (edits.length > 3)
+            shown.push({kind: 'more', text: `… ${edits.length - 3} more edits`});
+        return shown;
+    }
     case 'Write':
         return lines('add', input.content);
     case 'WebFetch':

@@ -18,8 +18,10 @@ const MAX_SELECTION_CHARS = 50000;
 const MAX_INLINE_TEXT_BYTES = 256 * 1024;
 // The API limit is 5 MB of base64, which is 3.75 MB of image.
 const MAX_INLINE_IMAGE_BYTES = 3.5 * 1024 * 1024;
-// Pasted images too large to send inline are saved here for a day.
-const PASTE_DIR = GLib.build_filenamev([GLib.get_user_cache_dir(), 'claude-dock']);
+// Pasted images too large to send inline are saved here for a day. A folder of their own: Claude gets
+// access to the folder of an attached file, and the data folder also holds the review copies.
+const DATA_CACHE_DIR = GLib.build_filenamev([GLib.get_user_cache_dir(), 'claude-dock']);
+const PASTE_DIR = GLib.build_filenamev([DATA_CACHE_DIR, 'pasted']);
 const PASTE_MAX_AGE_MS = 24 * 3600 * 1000;
 
 // src/helpers/filePicker.js, relative to this file (src/lib/chat/).
@@ -46,7 +48,13 @@ export async function pickFiles({folder = false} = {}) {
             }
         });
     });
-    return stdout.split('\n').filter(Boolean);
+    // One JSON list: a file name may contain a newline.
+    try {
+        const paths = JSON.parse(stdout.trim() || '[]');
+        return Array.isArray(paths) ? paths.filter(p => typeof p === 'string' && p.startsWith('/')) : [];
+    } catch {
+        throw new Error('The file chooser gave an answer that could not be read.');
+    }
 }
 
 /** Makes an attachment from a path: small images inline, everything else by path. */
@@ -119,9 +127,15 @@ export async function attachmentFromImageBytes(bytes, name) {
     return {kind: 'file', name, path: file.get_path(), isDirectory: false};
 }
 
-// Deletes pasted images older than PASTE_MAX_AGE_MS.
-async function pruneOldPastes() {
-    const dir = Gio.File.new_for_path(PASTE_DIR);
+/** Deletes pasted images older than a day (at startup too, so they don't stay when no more are pasted). */
+export async function cleanUpPastes() {
+    // Earlier versions saved them in the data folder itself.
+    await Promise.all([PASTE_DIR, DATA_CACHE_DIR].map(dir => pruneOldPastes(dir).catch(() => {})));
+}
+
+// Deletes pasted images older than PASTE_MAX_AGE_MS in `path`.
+async function pruneOldPastes(path = PASTE_DIR) {
+    const dir = Gio.File.new_for_path(path);
     const enumerator = await new Promise((resolve, reject) => {
         dir.enumerate_children_async('standard::name,time::modified', Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS,
             GLib.PRIORITY_LOW, null, (d, res) => {

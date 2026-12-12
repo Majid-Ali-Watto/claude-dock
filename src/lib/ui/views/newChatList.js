@@ -6,7 +6,7 @@ import GLib from 'gi://GLib';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 
-import {setTooltip} from './widgets.js';
+import {setTooltip} from '../widgets/tooltip.js';
 
 export class NewChatList {
     /** `reviewIcon` is the review icon (a Gio.Icon). The callbacks run when a row is clicked. */
@@ -36,7 +36,7 @@ export class NewChatList {
         this._row('New chat in another folder…', 'Pick a folder you have used, or browse for one',
             'folder-open-symbolic', null, () => this._onOtherFolder(),
             'Choose another folder: the new chat works there. The chat in view stays in the chat list.');
-        this._row('Review a repository…', 'Branches, Fetch, Pull and Review',
+        this._row('Review a repository…', 'Pick the branches, fetch, then review',
             null, this._reviewIcon, () => this._onReview(),
             'Review a repository: pick one, and a new review chat opens for it. In it you choose the branch, ' +
             'fetch and pull the latest code, and have Claude review the changes. Each review is a chat of its own.');

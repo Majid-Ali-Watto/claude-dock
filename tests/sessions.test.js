@@ -1,4 +1,7 @@
-import {itemsFromTranscript, matchTurns, projectDirName, transcriptTitle, turnsFromTranscript} from '../src/lib/claude/sessions.js';
+import GLib from 'gi://GLib';
+
+import {itemsFromTranscript, matchTurns, projectDirName, removeProjectDir, removeSession, transcriptTitle, turnsFromTranscript}
+    from '../src/lib/claude/sessions.js';
 import {equal, ok} from './assert.js';
 
 const line = o => JSON.stringify(o);
@@ -72,4 +75,51 @@ export function matchesChatMessagesToTurns() {
     equal(matched.map(t => t?.uuid ?? null), ['u1', null, 'u3'], 'in order, skipping what Claude Code did not keep');
     equal(matchTurns(turns, ['second', 'first']).map(t => t?.uuid ?? null), ['u3', null], 'each is looked for after the one before');
     equal(matchTurns(turns, ['nothing like it']), [null], 'no match');
+}
+
+export async function removesOneSessionAndWhatBelongsToIt() {
+    const config = GLib.dir_make_tmp('qa-config-XXXXXX');
+    const savedConfig = GLib.getenv('CLAUDE_CONFIG_DIR');
+    GLib.setenv('CLAUDE_CONFIG_DIR', config, true);
+    const id = '11111111-2222-3333-4444-555555555555';
+    const other = '66666666-2222-3333-4444-555555555555';
+    const project = GLib.build_filenamev([config, 'projects', projectDirName('/work/app')]);
+    const path = (...parts) => GLib.build_filenamev([config, ...parts]);
+    const exists = p => GLib.file_test(p, GLib.FileTest.EXISTS);
+    try {
+        GLib.mkdir_with_parents(GLib.build_filenamev([project, id, 'subagents']), 0o700);
+        GLib.file_set_contents(GLib.build_filenamev([project, `${id}.jsonl`]), '{}');
+        GLib.file_set_contents(GLib.build_filenamev([project, `${other}.jsonl`]), '{}');
+        GLib.mkdir_with_parents(path('session-env', id), 0o700);
+        GLib.mkdir_with_parents(path('file-history', id), 0o700);
+        GLib.mkdir_with_parents(path('file-history', other), 0o700);
+
+        await removeSession('/work/app', id);
+        ok(!exists(GLib.build_filenamev([project, `${id}.jsonl`])) && !exists(GLib.build_filenamev([project, id])),
+            'the transcript and the folder beside it go');
+        ok(!exists(path('session-env', id)) && !exists(path('file-history', id)), 'and its environment and checkpoints');
+        ok(exists(GLib.build_filenamev([project, `${other}.jsonl`])) && exists(path('file-history', other)),
+            'other sessions of the folder stay');
+
+        for (const bad of ['', '..', 'not-an-id', `${id}/..`]) {
+            let refused = false;
+            await removeSession('/work/app', bad).catch(() => {
+                refused = true;
+            });
+            ok(refused, `"${bad}" is refused`);
+        }
+        let refused = false;
+        await removeProjectDir('').catch(() => {
+            refused = true;
+        });
+        ok(refused && exists(path('projects')), 'an empty project name never removes the projects folder');
+        await removeProjectDir(projectDirName('/work/app'));
+        ok(!exists(project) && !exists(path('file-history', other)), 'a project folder goes with all its sessions');
+    } finally {
+        if (savedConfig === null)
+            GLib.unsetenv('CLAUDE_CONFIG_DIR');
+        else
+            GLib.setenv('CLAUDE_CONFIG_DIR', savedConfig, true);
+        GLib.spawn_sync(null, ['rm', '-rf', '--', config], null, GLib.SpawnFlags.SEARCH_PATH, null);
+    }
 }

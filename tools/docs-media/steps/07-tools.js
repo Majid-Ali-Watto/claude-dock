@@ -1,6 +1,6 @@
 var I = Main.panel.statusArea['claude-dock@learning.local'];
 var P = I._panel;
-var c = P._active;
+var c = P.active;
 c._record({kind: 'tool', id: 't1', name: 'Read', detail: 'src/extension.js', state: 'done'});
 c.view.finishTool('t1', false);
 c._record({kind: 'tool', id: 't3', name: 'Bash', detail: 'Find where the shortcut is bound',

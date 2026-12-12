@@ -1,4 +1,5 @@
 import GLib from 'gi://GLib';
+import Gio from 'gi://Gio';
 
 import {mentionedPaths, suggest} from '../src/lib/commands/completions.js';
 import {equal, ok} from './assert.js';
@@ -58,6 +59,13 @@ export async function mentionedPathsStayInsideTheFolder() {
         GLib.mkdir_with_parents(`${dir}/work`, 0o700);
         GLib.file_set_contents(`${dir}/secret.txt`, 'x');
         equal(await mentionedPaths('@../secret.txt @/etc/hostname @~/', `${dir}/work`), [], 'outside paths ignored');
+        // Links inside the folder that lead out of it, to a file or through a folder.
+        Gio.File.new_for_path(`${dir}/work/notes.txt`).make_symbolic_link(`${dir}/secret.txt`, null);
+        Gio.File.new_for_path(`${dir}/work/up`).make_symbolic_link(dir, null);
+        GLib.file_set_contents(`${dir}/work/own.txt`, 'x');
+        Gio.File.new_for_path(`${dir}/work/alias.txt`).make_symbolic_link(`${dir}/work/own.txt`, null);
+        equal(await mentionedPaths('@notes.txt @up/secret.txt @alias.txt', `${dir}/work`), [`${dir}/work/alias.txt`],
+            'links out of the folder ignored, links within it kept');
     } finally {
         removeTempFolder(dir);
     }

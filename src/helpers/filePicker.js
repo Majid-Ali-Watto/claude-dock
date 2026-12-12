@@ -1,5 +1,5 @@
 // Shows the GTK file chooser (the folder chooser with --folder) and prints
-// the chosen paths, one per line. GNOME Shell cannot show GTK dialogs itself,
+// the chosen paths as one JSON list. GNOME Shell cannot show GTK dialogs itself,
 // so attachments.js runs this as a separate process:
 //   gjs -m filePicker.js [--folder]
 import GLib from 'gi://GLib';
@@ -20,7 +20,7 @@ if (folder) {
         try {
             const path = d.select_folder_finish(res).get_path();
             if (path)
-                print(path);
+                print(JSON.stringify([path]));
         } catch {
             // Cancelled: print nothing.
         }
@@ -30,11 +30,14 @@ if (folder) {
     dialog.open_multiple(null, null, (d, res) => {
         try {
             const files = d.open_multiple_finish(res);
+            const paths = [];
             for (let i = 0; i < files.get_n_items(); i++) {
                 const path = files.get_item(i).get_path();
                 if (path)
-                    print(path);
+                    paths.push(path);
             }
+            // As one JSON list, since a file name may contain a newline.
+            print(JSON.stringify(paths));
         } catch {
             // Cancelled: print nothing.
         }

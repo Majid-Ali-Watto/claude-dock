@@ -102,51 +102,18 @@ export class ClaudeClient {
         onCompact = noop, onRateLimit = noop, onPermission = null, cancellable = null}) {
         // Without tools (quick mode) there is nothing to approve.
         const askUser = onPermission !== null && !quick;
-        const argv = [
-            ...await this.command(), '-p',
-            '--input-format', 'stream-json',
-            '--output-format', 'stream-json',
-            '--verbose', // required by stream-json in print mode
-            '--include-partial-messages',
-            '--permission-mode', permissionMode,
-        ];
-        // "stdio" makes the CLI send a can_use_tool request on stdout and wait
-        // for our answer on stdin. Without a handler, deny instead of hanging.
-        argv.push(...askUser ? ['--permission-prompt-tool', 'stdio'] : ['--permission-prompts', 'none']);
-        if (model)
-            argv.push('--model', model);
-        if (effort)
-            argv.push('--effort', effort);
-        if (resume)
-            argv.push('--resume', resume);
-        if (resume && fork)
-            argv.push('--fork-session'); // a new session that starts as a copy of `resume`
-        if (resume && fork && resumeAt) {
-            // A hidden flag of the CLI (the SDK's resumeSessionAt): the copy keeps only what comes up to and
-            // including that entry. Forking keeps the original's file as it is; resuming in place would add a branch to it.
-            if (!UUID.test(resumeAt))
-                throw new Error('Not a message id from Claude Code');
-            argv.push('--resume-session-at', resumeAt);
-        }
-        for (const dir of addDirs)
-            argv.push('--add-dir', dir);
-        if (!persist)
-            argv.push('--no-session-persistence');
-        if (quick) {
-            // Keeps Claude Code's own prompt and context handling (auto-compact),
-            // but drops the ~50k tokens of tool, MCP and skill definitions.
-            argv.push('--tools', '', '--strict-mcp-config');
-            if (!allowCommands)
-                argv.push('--disable-slash-commands');
-        }
+        const argv = [...await this.command(), ...requestArguments({model, effort, permissionMode, resume, fork,
+            resumeAt, addDirs, quick, allowCommands, persist, askUser})];
 
         const launcher = new Gio.SubprocessLauncher({
             flags: Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE |
                 Gio.SubprocessFlags.STDERR_PIPE,
         });
         launcher.set_cwd(workingDirectory || GLib.get_home_dir());
-        if (!quick)
-            launcher.setenv('CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING', '1', true); // no tools in quick mode: nothing to checkpoint
+        if (!quick) {
+            for (const [name, value] of Object.entries(CHECKPOINTS)) // no tools in quick mode: nothing to checkpoint
+                launcher.setenv(name, value, true);
+        }
         const proc = launcher.spawnv(argv);
         let killTimerId = 0;
         const cancelId = cancellable?.connect(() => {
@@ -158,24 +125,11 @@ export class ClaudeClient {
             });
         }) ?? 0;
 
-        // Write the message, one write at a time. Closing stdin tells the CLI
-        // there is no more, so it stays open while it may still need answers.
-        // Writes run alongside the reading below; if one fails the CLI exits
-        // and the error surfaces there.
-        const stdin = proc.get_stdin_pipe();
-        let writes = Promise.resolve();
-        const send = object => {
-            writes = writes.then(() => writeLine(stdin, JSON.stringify(object), cancellable)).catch(e => {
-                if (!e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
-                    console.warn(`Claude Dock: could not write to Claude Code: ${e.message}`);
-            });
-        };
-        const closeStdin = () => {
-            writes = writes.then(() => closeStream(stdin));
-        };
-        send({type: 'user', message: {role: 'user', content}});
+        // Closing stdin tells the CLI there is no more, so it stays open while it may still need answers.
+        const stdin = jsonWriter(proc.get_stdin_pipe(), cancellable);
+        stdin.send({type: 'user', message: {role: 'user', content}});
         if (!askUser)
-            closeStdin();
+            stdin.close();
 
         const lines = new Gio.DataInputStream({
             base_stream: proc.get_stdout_pipe(),
@@ -188,118 +142,21 @@ export class ClaudeClient {
             close_base_stream: true,
         }), stderrCancellable);
 
+        const parser = new ReplyParser({onInit, onText, onToolUse, onToolResult, onStatus, onCompact, onRateLimit,
+            onPermission}, response => stdin.send(response));
         try {
-            let stopReason = null;
-            let result = null;
-            let wroteText = false;
-            let retrying = false;
-            let model = '';
-            // Replies are streamed, except slash-command output, which only
-            // arrives as a whole assistant message.
-            const streamed = new Set();
-            const toolNames = new Map(); // tool_use id → tool name, to know what its result is worth
-            for (;;) {
-                const line = await readLine(lines, cancellable);
-                if (line === null)
-                    break; // CLI exited
-                if (!line.startsWith('{'))
+            let line;
+            while ((line = await readLine(lines, cancellable)) !== null) { // null: the CLI exited
+                const msg = parseMessage(line);
+                if (!msg)
                     continue;
-
-                let msg;
-                try {
-                    msg = JSON.parse(line);
-                } catch {
-                    continue; // not one of the CLI's messages
-                }
-                if (msg.type === 'rate_limit_event') {
-                    onRateLimit(msg.rate_limit_info ?? {});
-                } else if (msg.type === 'system' && msg.subtype === 'status') {
-                    onStatus(msg.status === 'compacting' ? 'Compacting the conversation' : null);
-                } else if (msg.type === 'system' && msg.subtype === 'api_retry') {
-                    // The CLI retries failed API calls silently for a long while; without this the
-                    // popup says "Working" until it gives up.
-                    retrying = true;
-                    onStatus(`Can't reach Claude, retrying (${msg.attempt}/${msg.max_retries})`);
-                } else if (msg.type === 'system' && msg.subtype === 'compact_boundary') {
-                    const meta = msg.compact_metadata ?? {};
-                    onCompact({trigger: meta.trigger ?? 'auto', preTokens: meta.pre_tokens, postTokens: meta.post_tokens});
-                } else if (msg.type === 'system' && msg.subtype === 'init') {
-                    model = msg.model ?? '';
-                    onInit({
-                        sessionId: msg.session_id,
-                        model: msg.model ?? '',
-                        slashCommands: msg.slash_commands ?? [],
-                        skills: msg.skills ?? [],
-                        terminalCommands: msg.terminal_slash_commands ?? [],
-                    });
-                } else if (msg.type === 'stream_event' && !msg.parent_tool_use_id) {
-                    const event = msg.event;
-                    if (event.type === 'message_start') {
-                        streamed.add(event.message?.id);
-                        if (retrying)
-                            onStatus(null);
-                        retrying = false;
-                    } else if (event.type === 'content_block_start' && event.content_block.type === 'text' && wroteText) {
-                        onText('\n\n'); // separate text from earlier turns
-                    } else if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
-                        // Thinking deltas are skipped; only reply text is shown.
-                        onText(event.delta.text);
-                        wroteText = true;
-                    } else if (event.type === 'message_delta') {
-                        stopReason = event.delta.stop_reason ?? stopReason;
-                    }
-                } else if (msg.type === 'assistant' && !msg.parent_tool_use_id) {
-                    const unstreamed = !streamed.has(msg.message.id);
-                    for (const block of msg.message.content) {
-                        if (block.type === 'text' && unstreamed && block.text) {
-                            onText(wroteText ? `\n\n${block.text}` : block.text);
-                            wroteText = true;
-                        } else if (block.type === 'tool_use') {
-                            toolNames.set(block.id, block.name);
-                            onToolUse({id: block.id, name: block.name, detail: describeTool(block),
-                                body: toolBody(block.name, block.input), command: commandOf(block.name, block.input),
-                                todos: todosOf(block.name, block.input)});
-                        }
-                    }
-                } else if (msg.type === 'user' && !msg.parent_tool_use_id &&
-                           Array.isArray(msg.message?.content)) {
-                    for (const block of msg.message.content) {
-                        if (block.type === 'tool_result') {
-                            const name = toolNames.get(block.tool_use_id) ?? '';
-                            onToolResult(block.tool_use_id, block.is_error === true,
-                                resultBody(name, block.is_error === true, block.content),
-                                outputOf(name, block.is_error === true, block.content));
-                        }
-                    }
-                } else if (msg.type === 'control_request' && msg.request?.subtype === 'can_use_tool') {
-                    const {tool_name: tool, input = {}} = msg.request;
-                    const remember = rememberOf(msg.request.permission_suggestions);
-                    Promise.resolve(onPermission({tool, detail: describePermission(tool, input), body: toolBody(tool, input),
-                        always: remember && {label: remember.label, where: remember.where}}))
-                        .catch(() => ({allow: false}))
-                        .then(({allow, always}) => send({
-                            type: 'control_response',
-                            response: {
-                                subtype: 'success',
-                                request_id: msg.request_id,
-                                response: allow
-                                    ? {behavior: 'allow', updatedInput: input,
-                                        ...always && remember ? {updatedPermissions: remember.rules} : {}}
-                                    : {behavior: 'deny', message: 'The user declined this action in the popup.'},
-                            },
-                        }));
-                } else if (msg.type === 'result') {
-                    result = msg;
-                    closeStdin(); // nothing more to answer
-                }
+                parser.handle(msg);
+                if (msg.type === 'result')
+                    stdin.close(); // nothing more to answer
             }
-
-            if (result?.is_error)
-                throw new Error(result.result || result.errors?.join('; ') || 'Claude Code reported an error');
-            if (!result)
+            if (!parser.result)
                 throw new Error((await stderr).trim().split('\n').pop() || 'Claude Code exited without a reply');
-            const denied = [...new Set((result.permission_denials ?? []).map(d => d.tool_name))];
-            return {stopReason, denied, usage: usageFromResult(result, model)};
+            return parser.outcome();
         } finally {
             const interrupted = cancellable?.is_cancelled() ?? false;
             if (cancelId)
@@ -315,10 +172,221 @@ export class ClaudeClient {
                 GLib.source_remove(killTimerId);
             lines.close(null);
             if (askUser)
-                closeStdin();
+                stdin.close();
             // A process Claude started may still hold stderr open.
             stderrCancellable.cancel();
         }
+    }
+}
+
+/**
+ * The CLI's arguments for one request, after the command that starts it (options as in ClaudeClient.ask;
+ * `askUser`: approvals are answered on stdin). Throws on a `resumeAt` that is not an id from Claude Code.
+ */
+export function requestArguments({model = '', effort = '', permissionMode, resume = null, fork = false, resumeAt = null,
+    addDirs = [], quick = false, allowCommands = true, persist = true, askUser = false}) {
+    const args = [
+        '-p',
+        '--input-format', 'stream-json',
+        '--output-format', 'stream-json',
+        '--verbose', // required by stream-json in print mode
+        '--include-partial-messages',
+        '--permission-mode', permissionMode,
+    ];
+    // "stdio" makes the CLI send a can_use_tool request on stdout and wait
+    // for our answer on stdin. Without a handler, deny instead of hanging.
+    args.push(...askUser ? ['--permission-prompt-tool', 'stdio'] : ['--permission-prompts', 'none']);
+    if (model)
+        args.push('--model', model);
+    if (effort)
+        args.push('--effort', effort);
+    if (resume)
+        args.push('--resume', resume);
+    if (resume && fork)
+        args.push('--fork-session'); // a new session that starts as a copy of `resume`
+    if (resume && fork && resumeAt) {
+        // A hidden flag of the CLI (the SDK's resumeSessionAt): the copy keeps only what comes up to and
+        // including that entry. Forking keeps the original's file as it is; resuming in place would add a branch to it.
+        if (!UUID.test(resumeAt))
+            throw new Error('Not a message id from Claude Code');
+        args.push('--resume-session-at', resumeAt);
+    }
+    for (const dir of addDirs)
+        args.push('--add-dir', dir);
+    if (!persist)
+        args.push('--no-session-persistence');
+    if (quick) {
+        // Keeps Claude Code's own prompt and context handling (auto-compact),
+        // but drops the ~50k tokens of tool, MCP and skill definitions.
+        args.push('--tools', '', '--strict-mcp-config');
+        if (!allowCommands)
+            args.push('--disable-slash-commands');
+    }
+    return args;
+}
+
+// One line of the CLI's output as a message, or null for anything else it prints.
+function parseMessage(line) {
+    if (!line.startsWith('{'))
+        return null;
+    try {
+        return JSON.parse(line);
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * Turns the CLI's stream-json messages into ClaudeClient.ask's callbacks (all of them required here) and
+ * keeps what its answer needs. `respond(object)` writes a message back to the CLI (an approval's answer).
+ */
+export class ReplyParser {
+    constructor(callbacks, respond) {
+        this._on = callbacks;
+        this._respond = respond;
+        this.result = null; // the final `result` message
+        this.stopReason = null;
+        this.model = '';
+        this._wroteText = false;
+        this._retrying = false;
+        // Replies are streamed, except slash-command output, which only arrives as a whole assistant message.
+        this._streamed = new Set();
+        this._toolNames = new Map(); // tool_use id → tool name, to know what its result is worth
+    }
+
+    /** Handles one message from the CLI. */
+    handle(msg) {
+        // What subagents say carries the id of the tool call that started them: only the main thread is shown.
+        const shown = !msg.parent_tool_use_id;
+        switch (msg.type) {
+        case 'rate_limit_event':
+            this._on.onRateLimit(msg.rate_limit_info ?? {});
+            break;
+        case 'system':
+            this._system(msg);
+            break;
+        case 'stream_event':
+            if (shown)
+                this._streamEvent(msg.event);
+            break;
+        case 'assistant':
+            if (shown)
+                this._assistant(msg.message);
+            break;
+        case 'user':
+            if (shown && Array.isArray(msg.message?.content))
+                this._toolResults(msg.message.content);
+            break;
+        case 'control_request':
+            if (msg.request?.subtype === 'can_use_tool')
+                this._permission(msg);
+            break;
+        case 'result':
+            this.result = msg;
+            break;
+        }
+    }
+
+    /** What ClaudeClient.ask resolves to, once the result has come: {stopReason, denied, usage}. Throws on an error result. */
+    outcome() {
+        const result = this.result;
+        if (result.is_error)
+            throw new Error(result.result || result.errors?.join('; ') || 'Claude Code reported an error');
+        const denied = [...new Set((result.permission_denials ?? []).map(d => d.tool_name))];
+        return {stopReason: this.stopReason, denied, usage: usageFromResult(result, this.model)};
+    }
+
+    _system(msg) {
+        switch (msg.subtype) {
+        case 'status':
+            this._on.onStatus(msg.status === 'compacting' ? 'Compacting the conversation' : null);
+            break;
+        case 'api_retry':
+            // The CLI retries failed API calls silently for a long while; without this the
+            // popup says "Working" until it gives up.
+            this._retrying = true;
+            this._on.onStatus(`Can't reach Claude, retrying (${msg.attempt}/${msg.max_retries})`);
+            break;
+        case 'compact_boundary': {
+            const meta = msg.compact_metadata ?? {};
+            this._on.onCompact({trigger: meta.trigger ?? 'auto', preTokens: meta.pre_tokens, postTokens: meta.post_tokens});
+            break;
+        }
+        case 'init':
+            this.model = msg.model ?? '';
+            this._on.onInit({
+                sessionId: msg.session_id,
+                model: this.model,
+                slashCommands: msg.slash_commands ?? [],
+                skills: msg.skills ?? [],
+                terminalCommands: msg.terminal_slash_commands ?? [],
+            });
+            break;
+        }
+    }
+
+    _streamEvent(event) {
+        if (event.type === 'message_start') {
+            this._streamed.add(event.message?.id);
+            if (this._retrying)
+                this._on.onStatus(null);
+            this._retrying = false;
+        } else if (event.type === 'content_block_start' && event.content_block.type === 'text' && this._wroteText) {
+            this._on.onText('\n\n'); // separate text from earlier turns
+        } else if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
+            // Thinking deltas are skipped; only reply text is shown.
+            this._on.onText(event.delta.text);
+            this._wroteText = true;
+        } else if (event.type === 'message_delta') {
+            this.stopReason = event.delta.stop_reason ?? this.stopReason;
+        }
+    }
+
+    _assistant(message) {
+        const unstreamed = !this._streamed.has(message.id);
+        for (const block of message.content) {
+            if (block.type === 'text' && unstreamed && block.text) {
+                this._on.onText(this._wroteText ? `\n\n${block.text}` : block.text);
+                this._wroteText = true;
+            } else if (block.type === 'tool_use') {
+                this._toolNames.set(block.id, block.name);
+                this._on.onToolUse({id: block.id, name: block.name, detail: describeTool(block),
+                    body: toolBody(block.name, block.input), command: commandOf(block.name, block.input),
+                    todos: todosOf(block.name, block.input)});
+            }
+        }
+    }
+
+    _toolResults(content) {
+        for (const block of content) {
+            if (block.type !== 'tool_result')
+                continue;
+            const name = this._toolNames.get(block.tool_use_id) ?? '';
+            const isError = block.is_error === true;
+            this._on.onToolResult(block.tool_use_id, isError, resultBody(name, isError, block.content),
+                outputOf(name, isError, block.content));
+        }
+    }
+
+    // Claude asks to use a tool: the answer goes back as a control_response (denied without a handler).
+    _permission({request, request_id: requestId}) {
+        const {tool_name: tool, input = {}} = request;
+        const remember = rememberOf(request.permission_suggestions);
+        const ask = this._on.onPermission ?? (() => ({allow: false}));
+        Promise.resolve(ask({tool, detail: describePermission(tool, input), body: toolBody(tool, input),
+            always: remember && {label: remember.label, where: remember.where}}))
+            .catch(() => ({allow: false}))
+            .then(({allow, always}) => this._respond({
+                type: 'control_response',
+                response: {
+                    subtype: 'success',
+                    request_id: requestId,
+                    response: allow
+                        ? {behavior: 'allow', updatedInput: input,
+                            ...always && remember ? {updatedPermissions: remember.rules} : {}}
+                        : {behavior: 'deny', message: 'The user declined this action in the popup.'},
+                },
+            }));
     }
 }
 
@@ -358,6 +426,23 @@ function waitForExit(proc) {
             resolve();
         });
     });
+}
+
+// Writes JSON messages to `stream` one line at a time, in order. Writes run alongside the reading of the
+// CLI's output; if one fails the CLI exits and the error surfaces there.
+function jsonWriter(stream, cancellable) {
+    let writes = Promise.resolve();
+    return {
+        send(object) {
+            writes = writes.then(() => writeLine(stream, JSON.stringify(object), cancellable)).catch(e => {
+                if (!e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
+                    console.warn(`Claude Dock: could not write to Claude Code: ${e.message}`);
+            });
+        },
+        close() {
+            writes = writes.then(() => closeStream(stream));
+        },
+    };
 }
 
 function writeLine(stream, text, cancellable) {

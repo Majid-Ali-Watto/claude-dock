@@ -21,6 +21,17 @@ export function parsesUsageOutput() {
     equal(new Date(windows[1].resetsAt).toString(), new Date(2026, 11, 6, 0, 59).toString(), 'week reset');
 }
 
+// Claude Code 2.1.3xx: how far into the window, between the figure and the reset.
+export function parsesUsageOutputWithProgress() {
+    const windows = parseUsageText(`You are currently using your subscription to power your Claude Code usage
+
+Current session: 44% used · 2h 27m of 5h · resets Nov 29, 7:59am (Asia/Karachi)
+Current week (all models): 88% used · day 7 of 7 · resets Dec 6, 1am (Asia/Karachi)`, NOW);
+    equal(windows.map(w => [w.id, w.percent, w.resetsText]),
+        [['session', 44, 'Nov 29, 7:59am'], ['week', 88, 'Dec 6, 1am']], 'windows');
+    equal(new Date(windows[1].resetsAt).toString(), new Date(2026, 11, 6, 1, 0).toString(), 'week reset');
+}
+
 export function resetTimesWithoutADate() {
     equal(new Date(parseResetTime('8am', NOW)).toString(), new Date(2026, 10, 29, 8, 0).toString(), 'later today');
     equal(new Date(parseResetTime('3am', NOW)).toString(), new Date(2026, 10, 30, 3, 0).toString(), 'passed: tomorrow');

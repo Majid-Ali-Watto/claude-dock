@@ -7,7 +7,8 @@ import GLib from 'gi://GLib';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 
-import {chipButton, setTooltip} from './widgets.js';
+import {setTooltip} from '../widgets/tooltip.js';
+import {chipButton, setEnabled} from '../widgets/widgets.js';
 
 export class ReviewBar {
     constructor({onRepo, onSource, onTarget, onFetch, onReview}) {
@@ -38,6 +39,12 @@ export class ReviewBar {
         this._target = chipButton('Target', onTarget);
         this._target.style_class = 'qa-chip qa-review-branch';
         bottom.add_child(this._target);
+        // Long branch names end in "…" (the chips have a maximum width).
+        for (const chip of [this._repo, this._source, this._target]) {
+            chip.label = ' ';
+            const label = chip.get_child(); // an St.Label, or in newer Shells a Clutter.Text
+            (label.clutter_text ?? label).ellipsize = Pango.EllipsizeMode.END;
+        }
         bottom.add_child(new St.Widget({x_expand: true}));
         this._review = chipButton('Review', onReview);
         this._review.style_class = 'qa-chip qa-review-start';
@@ -60,10 +67,7 @@ export class ReviewBar {
     update({repo, status, source, target, busy, message}) {
         this.actor.visible = Boolean(repo);
         const ready = Boolean(repo) && !busy;
-        const on = (button, enabled) => {
-            button.reactive = enabled;
-            button.opacity = enabled ? 255 : 102;
-        };
+        const on = setEnabled;
 
         this._repo.label = repo ? GLib.path_get_basename(repo) : 'Choose a repository…';
         setTooltip(this._repo, repo ? `${repo}\nThe repository of this chat. Click to review another one.`

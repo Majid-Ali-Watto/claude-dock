@@ -6,8 +6,9 @@ import Clutter from 'gi://Clutter';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 
-import {formatAgo, formatResetTime, formatTimeLeft} from './format.js';
-import {iconButton, setTooltip} from './widgets.js';
+import {formatAgo, formatResetTime, formatTimeLeft} from '../format.js';
+import {setTooltip} from '../widgets/tooltip.js';
+import {iconButton, setEnabled} from '../widgets/widgets.js';
 
 // What each limit window is called, and how long it is.
 const WINDOWS = {session: ['Session', '5-hour window'], week: ['Weekly', '7-day window']};
@@ -89,7 +90,7 @@ export class PlanUsageView {
             this._status.text = `Updated ${formatAgo(usage.updated, now)}`;
         else
             this._status.text = '';
-        this._refreshButton.reactive = !usage.refreshing;
+        setEnabled(this._refreshButton, !usage.refreshing);
     }
 }
 

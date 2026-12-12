@@ -1,6 +1,7 @@
 // All chats, shared by every view of them (the popup and the extra windows):
 // they load from and save to one history file, and a change to any chat tells
 // every view.
+import {loadSession} from '../claude/sessions.js';
 import {Chat} from './chat.js';
 import {ChatHistory} from './history.js';
 
@@ -53,6 +54,20 @@ export class ChatStore {
     create(fields = {}) {
         const chat = new Chat(fields, (c, save, event, detail) => this._changed(c, save, event, detail));
         this.chats.push(chat);
+        return chat;
+    }
+
+    /**
+     * A chat for one of Claude Code's sessions (as sessions.js listSessions lists them), made elsewhere:
+     * it stays the same session. Rejects when the session file can't be read.
+     */
+    async openSession(session) {
+        const {items} = await loadSession(session.cwd, session.id);
+        const chat = this.create({
+            sessionId: session.id, cwd: session.cwd, title: session.title, items,
+            updated: session.updated, syncedAt: session.updated, lean: true,
+        });
+        this.save();
         return chat;
     }
 

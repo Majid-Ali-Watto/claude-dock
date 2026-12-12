@@ -1,8 +1,8 @@
 var I = Main.panel.statusArea['claude-dock@learning.local'];
 var P = I._panel;
 var M = P._manage;
-P._switchTo(P._newChat({cwd: '@ROOT@'}));
-P._showManage('skills');
+P.switchTo(P.newChat({cwd: '@ROOT@'}));
+P.showManage('skills');
 M._token++;
 M._list.destroy_all_children();
 M._heading('Yours, for all projects');

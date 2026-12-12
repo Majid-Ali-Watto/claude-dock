@@ -5,7 +5,7 @@ import Clutter from 'gi://Clutter';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 
-import {setTooltip} from './widgets.js';
+import {setTooltip} from '../widgets/tooltip.js';
 
 export class BranchList {
     /** `onPick(item, purpose)` runs when a row is clicked. */

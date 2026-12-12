@@ -15,11 +15,11 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
 import {ClaudeClient} from '../claude/client.js';
 import {PlanUsage} from '../claude/planUsage.js';
+import {cleanUpPastes} from '../chat/attachments.js';
 import {ChatStore} from '../chat/store.js';
 import {replyPreview} from './format.js';
-import {ChatPanel} from './panel.js';
+import {ChatPanel} from './panel/panel.js';
 import {findClaudeLogos} from './claudeIcon.js';
-import {removeReviewCopies} from '../review.js';
 
 // A GObject type name can be registered once. The same file loaded again from a copy
 // (extension.js, reload) has another path, so the name carries a hash of it.
@@ -98,9 +98,10 @@ class ClaudeDockIndicator extends PanelMenu.Button {
         this.menu.addMenuItem(item);
 
         this._unsubscribe = this._store.subscribe((chat, finished, event) => this._chatChanged(chat, finished, event));
-        this._store.load();
-        // Review copies left by a crash or a reload are not in use: remove them.
-        removeReviewCopies().catch(e => console.warn(`Claude Dock: ${e.message}`));
+        this._store.load()
+            .then(() => this._store.chats && this._panel.review.cleanUp())
+            .then(() => cleanUpPastes())
+            .catch(e => console.warn(`Claude Dock: ${e.message}`));
 
         this.menu.connect('open-state-changed', (_menu, open) => {
             if (open) {

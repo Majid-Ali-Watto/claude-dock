@@ -15,7 +15,6 @@
 .qa-header { spacing: 4px; }
 .qa-title { font-weight: bold; font-size: 1.05em; max-width: 26em; }
 
-.qa-scroll { max-height: 30em; }
 .qa-transcript { spacing: 0; }
 .qa-row-body { padding-bottom: 12px; }
 .qa-gutter { width: 22px; }
@@ -255,6 +254,7 @@
 .qa-review-row { spacing: 6px; }
 .qa-review-repo { font-weight: bold; max-width: 22em; }
 .qa-review-branch { max-width: 14em; }
+.qa-list-folder { max-width: 10em; }
 .qa-review-arrow { font-size: 1.1em; opacity: 0.6; }
 .qa-review-state { font-size: 0.85em; opacity: 0.75; padding: 0 4px; }
 .qa-review-message { font-size: 0.85em; opacity: 0.85; }

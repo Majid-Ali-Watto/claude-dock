@@ -13,7 +13,7 @@ import {attachmentFromPath, buildMessage, withText} from './attachments.js';
 import {errorNotice, explainError} from '../claude/errors.js';
 import {loadSession, sessionUpdated, turnPoints} from '../claude/sessions.js';
 import {mentionedPaths} from '../commands/completions.js';
-import {ChatView} from '../ui/chatView.js';
+import {ChatView} from '../ui/views/chatView.js';
 import {formatTokens} from '../ui/format.js';
 
 /**
@@ -26,6 +26,21 @@ export const CHAT_ONLY_DIR = GLib.build_filenamev([GLib.get_user_data_dir(), 'cl
 // How many of a chat's messages are kept in its small record, and how much of each.
 const MAX_PROMPTS = 12;
 const PROMPT_CHARS = 200;
+// A session file that changed this little after the chat last wrote it is the chat's own doing.
+const SYNC_TOLERANCE_MS = 2000;
+
+// How many items a chat's view builds at first (see Chat.view).
+const MAX_SHOWN_ITEMS = 200;
+
+// Where a long chat's view starts: about MAX_SHOWN_ITEMS from the end, at a user message so a turn is whole.
+function firstShownItem(items) {
+    let start = items.length - MAX_SHOWN_ITEMS;
+    if (start <= 0)
+        return 0;
+    while (start > 0 && items[start].kind !== 'user')
+        start--;
+    return start;
+}
 
 export class Chat {
     /**
@@ -122,6 +137,37 @@ export class Chat {
         return this._loading;
     }
 
+    /**
+     * If the session was continued elsewhere (VS Code, the terminal) since it was last here, takes its items as
+     * Claude Code has them now; a chat whose items are still in the session file reads them. Resolves to true
+     * when the items changed, so whoever shows the chat redraws it.
+     */
+    async syncFromSession() {
+        if (!this.sessionId || !this.cwd || this.running)
+            return false;
+        if (!this.loaded) {
+            await this.ensureLoaded();
+            return !this._disposed;
+        }
+        // A fork still points at the original's file, which it must not take its items from.
+        if (this.fork)
+            return false;
+        const changed = await sessionUpdated(this.cwd, this.sessionId);
+        if (!changed || this._disposed || this.running || changed <= (this.syncedAt ?? this.updated) + SYNC_TOLERANCE_MS)
+            return false;
+        let loaded;
+        try {
+            loaded = await loadSession(this.cwd, this.sessionId);
+        } catch {
+            return false;
+        }
+        if (this.running || this._disposed)
+            return false;
+        this.replaceItems(loaded.items, changed);
+        this.updated = changed;
+        return true;
+    }
+
     /** Looks for the session's file, so a chat that still holds its items can let go of them (see toJSON). */
     async verifySession() {
         if (!this.sessionId || !this.cwd || this.sessionKnown)
@@ -139,11 +185,24 @@ export class Chat {
         return this.items.findLast(i => i.kind === 'permission' && this._pending.has(i.id)) ?? null;
     }
 
-    /** The chat's on-screen view, built from its items the first time it is shown. */
+    /**
+     * The chat's on-screen view, built from its items the first time it is shown. A long chat shows its
+     * last MAX_SHOWN_ITEMS (from a message of the user's) and a button for the rest: building tens of
+     * thousands of actors at once would freeze the desktop.
+     */
     get view() {
         if (!this._view) {
             this._view = new ChatView();
-            for (const item of this.items)
+            const start = this._showAll ? 0 : firstShownItem(this.items);
+            if (start > 0) {
+                this._view.addEarlier(start, () => {
+                    this._showAll = true;
+                    this._view?.actor.destroy();
+                    this._view = null;
+                    this._onChange(this, false, 'view');
+                });
+            }
+            for (const item of this.items.slice(start))
                 applyItem(this, this._view, item);
             if (this.running)
                 this._view.setStatus('Working');
@@ -191,14 +250,7 @@ export class Chat {
         let authFailed = false;
         let completed = false;
         try {
-            const attachedPaths = new Set(attachments.map(a => a.path).filter(Boolean));
-            const mentions = await mentionedPaths(prompt, this.cwd);
-            const mentioned = await Promise.all(
-                mentions.filter(path => !attachedPaths.has(path)).map(path => attachmentFromPath(path)));
-            let all = [...attachments, ...mentioned];
-            // Without tools Claude can't open files, so send text files' contents.
-            if (quick)
-                all = await Promise.all(all.map(withText));
+            const all = await this._attachmentsFor(prompt, attachments, quick);
             const result = await client.ask({
                 ...options,
                 quick,
@@ -210,46 +262,12 @@ export class Chat {
                 resumeAt: this.resumeAt,
                 ...this._message(prompt, all, quick),
                 cancellable,
-                onStatus: text => this._view?.setStatus(text ?? 'Working'),
-                onCompact: ({trigger, preTokens, postTokens}) => {
-                    if (this.context && postTokens)
-                        this.context.tokens = postTokens;
-                    this._notice(`${trigger === 'manual' ? 'Compacted' : 'Context was full, so Claude Code compacted'} ` +
-                        `the conversation: ${formatTokens(preTokens)} → ${formatTokens(postTokens)} tokens.`);
-                },
-                onInit: ({sessionId, model, ...cliCommands}) => {
-                    this.sessionId = sessionId;
-                    this.fork = false;
-                    this.resumeAt = null;
-                    this.model = model;
-                    this.cliCommands = cliCommands;
-                    this._onChange(this, false);
-                },
-                onPermission: request => this._askPermission(request),
-                onText: text => this._record({kind: 'text', text}),
-                onToolUse: tool => this._record({kind: 'tool', ...tool, state: null}),
-                onToolResult: (id, isError, output, text) => {
-                    const tool = this.items.findLast(i => i.kind === 'tool' && i.id === id);
-                    if (tool) {
-                        tool.state = isError ? 'error' : 'done';
-                        tool.result = output;
-                        tool.output = text;
-                        this._view?.finishTool(id, isError, output, text);
-                    }
-                },
+                ...this._requestCallbacks(),
             });
-            // Tools the user declined here were their own choice, not the mode's.
-            const {stopReason} = result;
-            const denied = result.denied.filter(tool => !this._asked.has(tool));
             usage = {...result.usage, quick};
             completed = true;
             this._addUsage(result.usage);
-            if (denied.length > 0)
-                this._notice(`Blocked by the permission mode: ${denied.join(', ')}. Click the mode below to change it.`);
-            else if (stopReason === 'refusal')
-                this._notice('Claude declined to answer this.');
-            else if (stopReason === 'max_tokens')
-                this._notice('The reply was cut off at the length limit.');
+            this._reportOutcome(result);
         } catch (e) {
             if (e instanceof GLib.Error && e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED)) {
                 this._notice('Stopped.');
@@ -275,11 +293,67 @@ export class Chat {
                 this._onChange(this, true, authFailed ? 'auth' : undefined);
             const next = completed && !this._disposed ? this._queue.shift() : null;
             if (!next)
-                this._queue.length = 0;
+                this._dropQueue();
             this._view?.setQueued(this._queue.map(q => q.prompt));
             if (next)
                 this.send(next.prompt, next.attachments, next.client, next.options);
         }
+    }
+
+    // `attachments` plus the files named with @ in `prompt`. Without tools (quick) Claude can't open files,
+    // so text files' contents are sent.
+    async _attachmentsFor(prompt, attachments, quick) {
+        const attachedPaths = new Set(attachments.map(a => a.path).filter(Boolean));
+        const mentions = await mentionedPaths(prompt, this.cwd);
+        const mentioned = await Promise.all(
+            mentions.filter(path => !attachedPaths.has(path)).map(path => attachmentFromPath(path)));
+        const all = [...attachments, ...mentioned];
+        return quick ? Promise.all(all.map(withText)) : all;
+    }
+
+    // What a running request reports, recorded in the chat as it arrives (see ClaudeClient.ask).
+    _requestCallbacks() {
+        return {
+            onStatus: text => this._view?.setStatus(text ?? 'Working'),
+            onCompact: ({trigger, preTokens, postTokens}) => {
+                if (this.context && postTokens)
+                    this.context.tokens = postTokens;
+                this._notice(`${trigger === 'manual' ? 'Compacted' : 'Context was full, so Claude Code compacted'} ` +
+                    `the conversation: ${formatTokens(preTokens)} → ${formatTokens(postTokens)} tokens.`);
+            },
+            onInit: ({sessionId, model, ...cliCommands}) => {
+                this.sessionId = sessionId;
+                this.fork = false;
+                this.resumeAt = null;
+                this.model = model;
+                this.cliCommands = cliCommands;
+                this._onChange(this, false);
+            },
+            onPermission: request => this._askPermission(request),
+            onText: text => this._record({kind: 'text', text}),
+            onToolUse: tool => this._record({kind: 'tool', ...tool, state: null}),
+            onToolResult: (id, isError, output, text) => {
+                const tool = this.items.findLast(i => i.kind === 'tool' && i.id === id);
+                if (tool) {
+                    tool.state = isError ? 'error' : 'done';
+                    tool.result = output;
+                    tool.output = text;
+                    this._view?.finishTool(id, isError, output, text);
+                }
+            },
+        };
+    }
+
+    // A note for a request that ended without the whole answer.
+    _reportOutcome({stopReason, denied}) {
+        // Tools the user declined here were their own choice, not the mode's.
+        const blocked = denied.filter(tool => !this._asked.has(tool));
+        if (blocked.length > 0)
+            this._notice(`Blocked by the permission mode: ${blocked.join(', ')}. Click the mode below to change it.`);
+        else if (stopReason === 'refusal')
+            this._notice('Claude declined to answer this.');
+        else if (stopReason === 'max_tokens')
+            this._notice('The reply was cut off at the length limit.');
     }
 
     /**
@@ -294,9 +368,34 @@ export class Chat {
         return Promise.resolve();
     }
 
+    // The queued messages are not sent (the request before them was stopped or failed): their text goes back to
+    // the message box (event 'unsent', with the text as detail), so nothing typed is lost.
+    _dropQueue() {
+        const texts = this._queue.splice(0).map(q => q.prompt).filter(Boolean);
+        if (texts.length > 0 && !this._disposed)
+            this._onChange(this, false, 'unsent', texts.join('\n\n'));
+    }
+
     /** Asks whoever shows the chat to `action` ('fork', 'rewind' or 'fork-rewind') at its user message `item`. */
     branchAt(action, item) {
         this._onChange(this, false, action, item);
+    }
+
+    /**
+     * The fields of a new chat that starts as a copy of this one, or only of the conversation up to the user
+     * message `item` and Claude's answer to it; `resumeAt` is where that answer ends in the session (see
+     * turnPoints). Claude Code forks the session when the copy gets its first message.
+     */
+    forkFields(item = null, resumeAt = null) {
+        const start = item ? this.items.indexOf(item) : -1;
+        const next = item ? this.items.findIndex((i, n) => n > start && i.kind === 'user') : -1;
+        const end = next >= 0 ? next : this.items.length;
+        return {
+            sessionId: this.sessionId, cwd: this.cwd, title: `Fork of ${this.title || 'chat'}`.slice(0, 80),
+            items: this.items.slice(0, end).map(i => ({...i})), extraDirs: [...this.extraDirs], options: {...this.options},
+            noFolder: this.noFolder, review: this.review, context: end === this.items.length && this.context ? {...this.context} : null,
+            syncedAt: this.syncedAt, lean: true, fork: true, resumeAt,
+        };
     }
 
     /**
@@ -343,7 +442,7 @@ export class Chat {
         if (!this._cancellable)
             return;
         this._denyAll();
-        this._queue.length = 0;
+        this._dropQueue();
         this._view?.setQueued([]);
         this._view?.setStatus('Stopping');
         this._cancellable.cancel();

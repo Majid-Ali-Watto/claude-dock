@@ -2,7 +2,7 @@ var I = Main.panel.statusArea['claude-dock@learning.local'];
 var P = I._panel;
 Main.overview.hide();
 I._settings.set_string('working-directory', '@ROOT@');
-P._active.cwd = '@ROOT@'; // the chat made at startup used the default folder
+P.active.cwd = '@ROOT@'; // the chat made at startup used the default folder
 // The popup's own checks and lists go to a stand-in CLI, never to a real account.
 I._settings.set_string('claude-command', '@ROOT@/tools/docs-media/fake-claude.sh');
 I._settings.set_string('model', 'claude-opus-5-5');

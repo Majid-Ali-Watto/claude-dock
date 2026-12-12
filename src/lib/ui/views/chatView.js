@@ -6,13 +6,17 @@ import GLib from 'gi://GLib';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 
-import {formatTurnUsage} from './format.js';
-import {highlightMentions, parseMarkdown} from './markdown.js';
-import {ChipRow, attachmentChip, chipButton, copyIconButton, iconButton, laterAdd, laterRemove, setTooltip, wrappedLabel} from './widgets.js';
+import {formatTurnUsage} from '../format.js';
+import {highlightMentions, parseMarkdown} from '../markdown.js';
+import {setTooltip} from '../widgets/tooltip.js';
+import {attachmentChip, chipButton, ChipRow, copyIconButton, iconButton, laterAdd, laterRemove, setEnabled, wrappedLabel} from '../widgets/widgets.js';
 
 // A command or output longer than this scrolls inside its block (see `codeBlock`).
 const SCROLL_LINES = 8;
 const SCROLL_CHARS = 600;
+// Each render parses the whole reply again, so a long one is re-rendered at most every RENDER_SLOW_MS.
+const LONG_REPLY_CHARS = 20000;
+const RENDER_SLOW_MS = 100;
 
 const TOOL_STATES = {
     running: 'Grey dot: still running.',
@@ -37,13 +41,16 @@ export class ChatView {
         });
         this.actor.set_child(this._box);
 
-        // Replies are re-rendered at most once per frame while they stream.
+        // Replies are re-rendered at most once per frame while they stream (less often when long).
         this._dirty = new Set();
         this._laterId = 0;
+        this._renderTimeoutId = 0;
         this.actor.connect('destroy', () => {
             if (this._laterId)
                 laterRemove(this._laterId);
-            this._laterId = 0;
+            if (this._renderTimeoutId)
+                GLib.source_remove(this._renderTimeoutId);
+            this._laterId = this._renderTimeoutId = 0;
         });
 
         // Follow new content while the view is scrolled to the bottom.
@@ -90,6 +97,16 @@ export class ChatView {
         }
         if (tip)
             this._empty.add_child(wrappedLabel(tip, 'qa-welcome-tip'));
+    }
+
+    /** At the top of a long chat: `hidden` earlier items are not built; `onShow` builds the whole chat. */
+    addEarlier(hidden, onShow) {
+        const row = new St.BoxLayout({x_align: Clutter.ActorAlign.CENTER, style_class: 'qa-actions-row'});
+        const button = chipButton('Show earlier messages', onShow, `This is a long chat: the ${hidden} earliest ` +
+            'entries (messages, tool calls, notes) are not shown, so it opens quickly. Show them all.');
+        button.label = 'Show earlier messages';
+        row.add_child(button);
+        this._box.insert_child_at_index(row, 0);
     }
 
     clear() {
@@ -181,14 +198,24 @@ export class ChatView {
         }
         this._text.raw += chunk;
         this._dirty.add(this._text);
-        this._laterId ||= laterAdd(() => {
-            this._laterId = 0;
+        this._scheduleRender(this._text.raw.length > LONG_REPLY_CHARS);
+        this.setStatus(null);
+    }
+
+    _scheduleRender(slow) {
+        if (this._laterId || this._renderTimeoutId)
+            return;
+        const render = () => {
+            this._laterId = this._renderTimeoutId = 0;
             for (const text of this._dirty)
                 this._renderText(text);
             this._dirty.clear();
             return GLib.SOURCE_REMOVE;
-        });
-        this.setStatus(null);
+        };
+        if (slow)
+            this._renderTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, RENDER_SLOW_MS, render);
+        else
+            this._laterId = laterAdd(render);
     }
 
     // Claude Code panel style: one line per tool call (dot, name, summary); when there is more to see
@@ -247,14 +274,27 @@ export class ChatView {
     }
 
     _showDetails(tool, visible) {
+        if (visible && tool.stale)
+            this._buildDetails(tool);
         tool.details.visible = visible;
         tool.chevron.icon_name = visible ? 'pan-down-symbolic' : 'pan-end-symbolic';
     }
 
+    // Records the tool's output. The details are built when they are first shown: a long chat has many
+    // tools, most never opened, and each would otherwise be built twice (when called and when finished).
+    _fillTool(tool, result, output = '') {
+        Object.assign(tool, {lines: [...tool.body, ...result], result, output, stale: true});
+        if (tool.details.visible)
+            this._buildDetails(tool);
+        // Only something that can be opened shows the arrow.
+        tool.chevron.opacity = tool.lines.length > 0 ? 255 : 0;
+    }
+
     // The tool's details: its own lines (the command, the change), then its output, each on its own
     // background with a line between them. A long command or output scrolls instead of growing.
-    _fillTool(tool, result, output = '') {
-        tool.lines = [...tool.body, ...result];
+    _buildDetails(tool) {
+        const {result, output} = tool;
+        tool.stale = false;
         tool.details.destroy_all_children();
         const sections = [];
         if (tool.body.length > 0) {
@@ -279,8 +319,6 @@ export class ChatView {
             children.forEach(child => section.add_child(child));
             tool.details.add_child(section);
         });
-        // Only something that can be opened shows the arrow.
-        tool.chevron.opacity = tool.lines.length > 0 ? 255 : 0;
     }
 
     /**
@@ -303,9 +341,14 @@ export class ChatView {
                 changes.add_child(codeLine(line));
             box.add_child(changes);
         } else if (detail) {
-            box.add_child(wrappedLabel(detail, 'qa-permission-detail'));
-            if (tool === 'Bash' && !detail.endsWith('…')) // a clipped command must not be copied
-                box.add_child(copyButton('Copy command', detail, 'Copies this command to the clipboard, ready to paste into a terminal.'));
+            // All of it, scrolling when long, with its copy button.
+            const row = new St.BoxLayout({x_expand: true});
+            const [copyTip, copyName] = tool === 'Bash'
+                ? ['Copies this command to the clipboard, ready to paste into a terminal.', 'Copy command']
+                : ['Copies this to the clipboard.', 'Copy'];
+            codeBlock(wrappedLabel(detail, 'qa-permission-detail'), detail, copyTip, copyName)
+                .forEach(actor => row.add_child(actor));
+            box.add_child(row);
         }
         const buttons = new St.BoxLayout({style_class: 'qa-permission-buttons'});
         if (onDecide) {
@@ -327,9 +370,15 @@ export class ChatView {
             buttons.add_child(deny);
             box.add_child(buttons);
         }
+        // What "Always allow" saves is on the card, not only in its tooltip: a rule can be broad. It goes with
+        // the buttons once the request is answered.
+        const decision = onDecide && always
+            ? wrappedLabel(`Always allow saves: ${always.label} (in ${always.where})`, 'qa-permission-file') : null;
+        if (decision)
+            box.add_child(decision);
         setTooltip(box, `Claude Code asks before ${tool} because the permission mode doesn't allow it by ` +
             'itself. Change the mode with the chip in the toolbar.');
-        this._permissions.set(id, {box, title, buttons, tool});
+        this._permissions.set(id, {box, title, buttons, decision, tool});
         this._showPermission(id, state, saved);
         this._add(box);
         this._text = null;
@@ -347,10 +396,17 @@ export class ChatView {
         // Short labels sit side by side, three to a row; long ones, one to a row.
         const perRow = actions.every(a => a.label.length <= 22) ? 3 : 1;
         let row = null;
+        const all = [];
+        // One action at a time: the card's buttons are off while one runs (no second terminal, no repeated send).
+        const enable = on => all.forEach(b => setEnabled(b, on));
         actions.forEach(({label, tooltip, run}, index) => {
             const button = chipButton(label, () => {
-                Promise.resolve().then(run).catch(e => this.addNotice(`${label} failed: ${e.message}`, 'error'));
+                enable(false);
+                Promise.resolve().then(run)
+                    .catch(e => this.addNotice(`${label} failed: ${e.message}`, 'error'))
+                    .finally(() => enable(true));
             }, tooltip);
+            all.push(button);
             button.label = label;
             if (index % perRow === 0) {
                 row = new St.BoxLayout({style_class: 'qa-actions-row'});
@@ -378,8 +434,11 @@ export class ChatView {
             denied: `Denied: ${row.tool}`,
             expired: `${row.tool}: no answer was given`,
         }[state] ?? row.tool;
-        if (state !== 'pending')
-            row.buttons.destroy();
+        if (state !== 'pending') {
+            row.buttons?.destroy();
+            row.decision?.destroy();
+            row.buttons = row.decision = null;
+        }
     }
 
     /** Marks a tool call as finished (or failed) and adds its output to the details. */
@@ -439,17 +498,8 @@ export class ChatView {
         const text = this._turnText.map(t => t.raw.trim()).filter(Boolean).join('\n\n');
         const row = new St.BoxLayout({style_class: 'qa-turn-footer'});
         if (text) {
-            const copy = new St.Button({
-                style_class: 'qa-icon-button qa-copy',
-                child: new St.Icon({icon_name: 'edit-copy-symbolic', icon_size: 14}),
-                accessible_name: 'Copy reply',
-                can_focus: true,
-            });
-            setTooltip(copy, 'Copy this reply (as Markdown)');
-            copy.connect('clicked', () => {
-                St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, text);
-                copy.child.icon_name = 'object-select-symbolic';
-            });
+            const copy = copyIconButton(text, 'Copy this reply (as Markdown)', {size: 14, accessibleName: 'Copy reply'});
+            copy.y_align = Clutter.ActorAlign.FILL;
             row.add_child(copy);
         }
         if (usage?.inputTokens) {
@@ -511,18 +561,20 @@ export class ChatView {
         return gutter;
     }
 
-    // Re-renders a reply while it streams, updating only the labels whose
-    // content changed, unless a new block (such as a code fence) has started.
+    // Re-renders a reply while it streams: blocks that keep their place and kind keep their actors (only
+    // labels whose content changed are set again); from the first block that differs on, they are built anew.
+    // A long reply with many blocks would otherwise rebuild all of them each time a new one starts.
     _renderText(text) {
         const blocks = parseMarkdown(text.raw);
         const kids = text.actor.get_children();
-        const sameShape = kids.length === blocks.length &&
-            blocks.every((b, i) => text.types[i] === b.type);
-        if (!sameShape) {
-            text.actor.destroy_all_children();
+        let keep = 0;
+        while (keep < kids.length && keep < blocks.length && text.types[keep] === blocks[keep].type)
+            keep++;
+        if (keep < kids.length || keep < blocks.length) {
+            kids.slice(keep).forEach(kid => kid.destroy());
             text.types = blocks.map(b => b.type);
-            text.shown = [];
-            text.labels = blocks.map(b => {
+            text.shown.length = Math.min(text.shown.length, keep);
+            text.labels = [...text.labels.slice(0, keep), ...blocks.slice(keep).map(b => {
                 if (b.type === 'list') {
                     const list = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style_class: 'qa-list-block', x_expand: true});
                     text.actor.add_child(list);
@@ -537,22 +589,10 @@ export class ChatView {
                 const label = wrappedLabel('', 'qa-code');
                 const block = new St.BoxLayout({style_class: 'qa-code-block', x_expand: true});
                 block.add_child(label);
-                const copy = new St.Button({
-                    style_class: 'qa-icon-button qa-copy',
-                    child: new St.Icon({icon_name: 'edit-copy-symbolic', icon_size: 12}),
-                    accessible_name: 'Copy code',
-                    y_align: Clutter.ActorAlign.START,
-                    can_focus: true,
-                });
-                setTooltip(copy, 'Copy this block');
-                copy.connect('clicked', () => {
-                    St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, label.text);
-                    copy.child.icon_name = 'object-select-symbolic';
-                });
-                block.add_child(copy);
+                block.add_child(copyIconButton(() => label.text, 'Copy this block', {accessibleName: 'Copy code'}));
                 text.actor.add_child(block);
                 return label;
-            });
+            })];
         }
         text.labels.forEach((label, i) => {
             const b = blocks[i];
@@ -584,18 +624,6 @@ function fillList(list, items) {
     }
 }
 
-// One line of a tool's details: a command, a removed or added line, or output.
-// A chip that puts `text` on the clipboard and says so.
-function copyButton(label, text, tooltip) {
-    const button = chipButton(label, () => {
-        St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, text);
-        button.label = 'Copied';
-    }, tooltip);
-    button.label = label;
-    button.x_align = Clutter.ActorAlign.START;
-    return button;
-}
-
 // A command's or output's text beside its copy button. Long text scrolls inside a block that is
 // never shorter or taller than the CSS says; the scrollbar is drawn over the text, so it takes no room.
 function codeBlock(label, text, copyTip, copyName) {
@@ -621,6 +649,7 @@ function sectionLabel(text) {
     return new St.Label({text, style_class: 'qa-tool-label', y_align: Clutter.ActorAlign.START});
 }
 
+// One line of a tool's details: a command, a removed or added line, or output.
 function codeLine({kind, text}) {
     const mark = {add: '+ ', del: '- '}[kind] ?? '';
     const label = wrappedLabel(`${mark}${text}`, `qa-code-line qa-line-${kind}`);

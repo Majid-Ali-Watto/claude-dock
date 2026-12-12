@@ -1,11 +1,11 @@
 var I = Main.panel.statusArea['claude-dock@learning.local'];
 var P = I._panel;
 // A review chat with a scripted state (no git or request involved), so the picture doesn't depend on this checkout.
-P._reviewState.path = P._reviewState.repo = '@ROOT@'; // set first, so the chat doesn't read the repository
-var c = P._newChat({cwd: '@ROOT@', review: true});
+P.review._state.path = P.review._state.repo = '@ROOT@'; // set first, so the chat doesn't read the repository
+var c = P.newChat({cwd: '@ROOT@', review: true});
 c.title = 'Review: feature/login → main';
-P._switchTo(c);
-Object.assign(P._reviewState, {
+P.switchTo(c);
+Object.assign(P.review._state, {
     status: {branch: 'feature/login', upstream: 'origin/feature/login', ahead: 0, behind: 2, changes: 0, untracked: 0},
     base: 'origin/main',
     message: {text: 'Fetched. 24 branches on origin are in Source; 4 are downloaded.', error: false},
@@ -19,7 +19,7 @@ c.items.push({kind: 'text', text: '**Problems**\n\n' +
     '**Good**\n\n- the session cookie is `HttpOnly` and `SameSite=Strict`'});
 c.items.push({kind: 'end', usage: null});
 c._view = null; // rebuilt from the items above
-P._refresh();
-P._showBody('chat');
-P._offerNextSteps(c, {head: 'feature/login', base: 'main', pr: null});
+P.refresh();
+P.showBody('chat');
+P.review._offerNextSteps(c, {head: 'feature/login', base: 'main', pr: null});
 'review';

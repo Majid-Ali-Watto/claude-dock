@@ -1,4 +1,5 @@
 import Adw from 'gi://Adw';
+import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 import Gtk from 'gi://Gtk';
 
@@ -66,6 +67,18 @@ export default class ClaudeDockPreferences extends ExtensionPreferences {
                 'The folder in the popup\'s header changes it for one chat.',
         });
         settings.bind('working-directory', folderRow, 'text', Gio.SettingsBindFlags.DEFAULT);
+        // A folder that isn't there is marked at once, not found out at the next message. (This is the
+        // preferences process, so a quick look at the disk is fine here.)
+        const checkFolder = () => {
+            const text = folderRow.text.trim();
+            const path = text === '~' || text.startsWith('~/') ? GLib.get_home_dir() + text.slice(1) : text;
+            if (text && !GLib.file_test(GLib.canonicalize_filename(path, GLib.get_home_dir()), GLib.FileTest.IS_DIR))
+                folderRow.add_css_class('error');
+            else
+                folderRow.remove_css_class('error');
+        };
+        folderRow.connect('notify::text', checkFolder);
+        checkFolder();
         agentGroup.add(folderRow);
         page.add(agentGroup);
 

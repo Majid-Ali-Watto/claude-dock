@@ -6,6 +6,7 @@
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 
+import {listFolder} from '../files.js';
 import {runCommand} from '../git.js';
 import {commandOf, describeTool, outputOf, resultBody, todosOf, toolBody} from './tools.js';
 
@@ -23,9 +24,12 @@ export function projectDirName(cwd) {
     return cwd.replace(/[^a-zA-Z0-9]/g, '-');
 }
 
+function configDir() {
+    return GLib.getenv('CLAUDE_CONFIG_DIR') || GLib.build_filenamev([GLib.get_home_dir(), '.claude']);
+}
+
 function projectsDir() {
-    const config = GLib.getenv('CLAUDE_CONFIG_DIR') || GLib.build_filenamev([GLib.get_home_dir(), '.claude']);
-    return GLib.build_filenamev([config, 'projects']);
+    return GLib.build_filenamev([configDir(), 'projects']);
 }
 
 /** The path of session `id`'s file for the working directory `cwd`. */
@@ -226,28 +230,65 @@ export async function listSessions(cwds, {limit = 30, skip = new Set()} = {}) {
         }
         return {...session, title: titles.get(key)};
     }));
+    // Each change of a session adds a key: keep only the ones just listed.
+    const listed = new Set(newest.map(s => `${s.id}:${s.updated}`));
+    for (const key of titles.keys()) {
+        if (!listed.has(key))
+            titles.delete(key);
+    }
     return named.filter(s => s.title);
 }
 
-function readFile(path) {
-    return new Promise((resolve, reject) => {
-        Gio.File.new_for_path(path).load_contents_async(null, (file, res) => {
+// Reads the last MAX_TRANSCRIPT_BYTES of a session file (a long session can be hundreds of MB, which must
+// not all pass through the Shell's memory): {bytes, cut}, where `cut` says the start was left out.
+function readTail(path) {
+    const file = Gio.File.new_for_path(path);
+    const call = (start, finish) => new Promise((resolve, reject) => {
+        start((source, res) => {
             try {
-                resolve(file.load_contents_finish(res)[1]);
+                resolve(finish(source, res));
             } catch (e) {
                 reject(e);
             }
         });
     });
+    return (async () => {
+        const stream = await call(cb => file.read_async(GLib.PRIORITY_DEFAULT, null, cb), (f, res) => f.read_finish(res));
+        try {
+            const size = (await call(cb => stream.query_info_async('standard::size', GLib.PRIORITY_DEFAULT, null, cb),
+                (st, res) => st.query_info_finish(res))).get_size();
+            const cut = size > MAX_TRANSCRIPT_BYTES;
+            if (cut)
+                stream.seek(size - MAX_TRANSCRIPT_BYTES, GLib.SeekType.SET, null); // an lseek: no waiting
+            const chunks = [];
+            let length = 0;
+            for (;;) {
+                // eslint-disable-next-line no-await-in-loop
+                const chunk = await call(cb => stream.read_bytes_async(1024 * 1024, GLib.PRIORITY_DEFAULT, null, cb),
+                    (st, res) => st.read_bytes_finish(res).toArray());
+                if (chunk.length === 0 || length >= MAX_TRANSCRIPT_BYTES)
+                    break;
+                chunks.push(chunk);
+                length += chunk.length;
+            }
+            const bytes = new Uint8Array(Math.min(length, MAX_TRANSCRIPT_BYTES));
+            let offset = 0;
+            for (const chunk of chunks) {
+                const part = chunk.subarray(0, bytes.length - offset);
+                bytes.set(part, offset);
+                offset += part.length;
+            }
+            return {bytes, cut};
+        } finally {
+            stream.close_async(GLib.PRIORITY_DEFAULT, null, null);
+        }
+    })();
 }
 
-/** Reads a session: {items, title}. Rejects if its file can't be read. */
+/** Reads a session: {items}. Rejects if its file can't be read. */
 export async function loadSession(cwd, id) {
-    let bytes = await readFile(sessionFile(cwd, id));
-    if (bytes.length > MAX_TRANSCRIPT_BYTES)
-        bytes = bytes.slice(bytes.length - MAX_TRANSCRIPT_BYTES);
-    const text = new TextDecoder().decode(bytes);
-    return {items: itemsFromTranscript(text), title: transcriptTitle(text)};
+    const {bytes} = await readTail(sessionFile(cwd, id));
+    return {items: itemsFromTranscript(new TextDecoder().decode(bytes))};
 }
 
 /**
@@ -259,10 +300,7 @@ export async function loadSession(cwd, id) {
  * isn't in Claude Code's file.
  */
 export async function turnPoints(cwd, id, userTexts, userIndex) {
-    let bytes = await readFile(sessionFile(cwd, id));
-    const cut = bytes.length > MAX_TRANSCRIPT_BYTES;
-    if (cut)
-        bytes = bytes.slice(bytes.length - MAX_TRANSCRIPT_BYTES);
+    const {bytes, cut} = await readTail(sessionFile(cwd, id));
     const {turns} = turnsFromTranscript(new TextDecoder().decode(bytes));
     const turn = matchTurns(turns, userTexts)[userIndex];
     if (!turn)
@@ -286,4 +324,45 @@ export function sessionUpdated(cwd, id) {
                 }
             });
     });
+}
+
+/**
+ * Deletes what Claude Code keeps for session `id` of the folder `cwd`: its transcript, the folder beside it
+ * (subagent transcripts, saved tool output), its environment and its file checkpoints. Only an id of Claude
+ * Code's form is accepted, so no path is ever built from anything else.
+ */
+export async function removeSession(cwd, id) {
+    await removeSessionFiles(projectDirName(cwd), id);
+}
+
+async function removeSessionFiles(dirName, id) {
+    if (!SESSION_ID.test(id ?? ''))
+        throw new Error(`Not a session id: ${id}`);
+    const project = GLib.build_filenamev([projectsDir(), dirName]);
+    const {ok, stderr} = await runCommand(['rm', '-rf', '--',
+        GLib.build_filenamev([project, `${id}.jsonl`]), GLib.build_filenamev([project, id]),
+        GLib.build_filenamev([configDir(), 'session-env', id]), GLib.build_filenamev([configDir(), 'file-history', id])]);
+    if (!ok)
+        throw new Error(`Could not delete session ${id}: ${stderr}`);
+}
+
+/** The names of Claude Code's project folders (one per working directory, named by projectDirName). */
+export function projectDirNames() {
+    return listFolder(projectsDir());
+}
+
+/**
+ * Deletes Claude Code's project folder `dirName` and every session in it, for a working directory that
+ * is gone. The name must be a single folder name (projectDirName never makes anything else).
+ */
+export async function removeProjectDir(dirName) {
+    if (!/^[a-zA-Z0-9-]+$/.test(dirName ?? '') || /^-*$/.test(dirName))
+        throw new Error(`Not a project folder: ${dirName}`);
+    const project = GLib.build_filenamev([projectsDir(), dirName]);
+    for (const name of await listFolder(project)) {
+        const id = name.replace(/\.jsonl$/, '');
+        if (name.endsWith('.jsonl') && SESSION_ID.test(id))
+            await removeSessionFiles(dirName, id);
+    }
+    await runCommand(['rm', '-rf', '--', project]);
 }

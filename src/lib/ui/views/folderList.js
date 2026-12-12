@@ -7,7 +7,8 @@ import GLib from 'gi://GLib';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 
-import {iconButton, setTooltip} from './widgets.js';
+import {setTooltip} from '../widgets/tooltip.js';
+import {iconButton} from '../widgets/widgets.js';
 
 export class FolderList {
     /**

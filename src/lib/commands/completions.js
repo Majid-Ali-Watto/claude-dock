@@ -5,14 +5,15 @@
 // the input from `start` up to the cursor with `text`, and sends the message
 // when `submit` is set and it was accepted with Enter.
 import GLib from 'gi://GLib';
-import Gio from 'gi://Gio';
 
 import {EFFORTS, MODELS, PERMISSION_MODES} from '../choices.js';
 import {COMMANDS} from './catalog.js';
-import {fileType} from '../files.js';
+import {realPath} from '../files.js';
+import {runCommand} from '../git.js';
 
 const MAX_SHOWN = 8;
 const FILE_INDEX_TTL_MS = 60 * 1000;
+const FILE_INDEX_TIMEOUT_MS = 10 * 1000;
 const MAX_INDEXED_FILES = 20000;
 
 // Values for the commands that take one. 'default' stands for the empty value.
@@ -115,12 +116,15 @@ export class FileIndex {
         this._cache = new Map();
     }
 
-    async list(cwd) {
+    // Each keystroke after "@" asks again: while a listing runs, they all wait for that one.
+    list(cwd) {
         const cached = this._cache.get(cwd);
         if (cached && Date.now() - cached.time < FILE_INDEX_TTL_MS)
             return cached.paths;
-        const paths = await gitFiles(cwd) ?? await findFiles(cwd);
+        const paths = (async () => await gitFiles(cwd) ?? await findFiles(cwd))();
         this._cache.set(cwd, {time: Date.now(), paths});
+        // A listing that started long ago (a slow disk) is not kept for a minute after it ends.
+        paths.then(() => this._cache.set(cwd, {time: Date.now(), paths}));
         return paths;
     }
 }
@@ -153,24 +157,10 @@ async function findFiles(cwd) {
         .map(line => line[0] === 'd' ? `${line.slice(2)}/` : line.slice(2));
 }
 
-// Resolves to stdout, or null if the command failed.
-function run(argv) {
-    return new Promise(resolve => {
-        try {
-            const proc = Gio.Subprocess.new(argv,
-                Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE);
-            proc.communicate_utf8_async(null, null, (p, res) => {
-                try {
-                    const [, stdout] = p.communicate_utf8_finish(res);
-                    resolve(p.get_successful() ? stdout : null);
-                } catch {
-                    resolve(null);
-                }
-            });
-        } catch {
-            resolve(null);
-        }
-    });
+// Resolves to stdout, or null if the command failed or took too long (a stalled mount).
+async function run(argv) {
+    const {ok, stdout} = await runCommand(argv, {timeoutMs: FILE_INDEX_TIMEOUT_MS});
+    return ok ? stdout : null;
 }
 
 /**
@@ -181,7 +171,16 @@ function run(argv) {
  */
 export async function mentionedPaths(text, cwd) {
     const root = GLib.canonicalize_filename(cwd, null).replace(/\/+$/, '');
-    const inside = path => path === root || path.startsWith(`${root}/`);
+    const isIn = (path, folder) => path === folder || path.startsWith(`${folder}/`);
+    // A link inside the folder can point out of it (to ~/.ssh, say), so the target must be inside too.
+    let realRoot;
+    const inside = async path => {
+        if (!isIn(path, root))
+            return false;
+        realRoot ??= await realPath(root);
+        const target = await realPath(path);
+        return realRoot !== null && target !== null && isIn(target, realRoot);
+    };
     const paths = new Set();
     for (const [, token] of text.matchAll(/(?:^|\s)@(\S+)/g)) {
         for (const candidate of new Set([token, token.replace(/[.,;:!?)\]]+$/, '')])) {
@@ -189,7 +188,7 @@ export async function mentionedPaths(text, cwd) {
                 ? GLib.build_filenamev([GLib.get_home_dir(), candidate.slice(2)]) : candidate;
             const path = GLib.canonicalize_filename(expanded, root);
             // eslint-disable-next-line no-await-in-loop
-            if (inside(path) && await fileType(path) !== null) {
+            if (await inside(path)) {
                 paths.add(path);
                 break;
             }

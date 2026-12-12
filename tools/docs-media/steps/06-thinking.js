@@ -1,10 +1,10 @@
 var I = Main.panel.statusArea['claude-dock@learning.local'];
 var P = I._panel;
-var c = P._active;
-P._suggestions.hide();
-P._entry.set_text('');
+var c = P.active;
+P.composer.hideSuggestions();
+P.composer.setText('');
 c.title = 'Explain @src/extension.js: how does the shortcut open the popup?';
 c._record({kind: 'user', text: c.title, attachments: []});
 c.view.setStatus('Thinking');
-P._refresh();
+P.refresh();
 'thinking';

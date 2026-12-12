@@ -1,6 +1,6 @@
 var I = Main.panel.statusArea['claude-dock@learning.local'];
 var P = I._panel;
-var Chat = P._active.constructor;
+var Chat = P.active.constructor;
 var minutes = n => Date.now() - n * 60000;
 var add = (title, updated, running) => {
     var chat = new Chat({cwd: '@ROOT@', title, updated, items: [{kind: 'user', text: title}]},
@@ -13,5 +13,5 @@ add('Write release notes for v1.2', minutes(0), true);
 add('Why does the build fail on CI?', minutes(42), false);
 add('Summarise this PDF', minutes(60 * 5), false);
 add('Docker compose for postgres + redis', minutes(60 * 30), false);
-P._showList(true);
+P.showList(true);
 'chats';

@@ -1,8 +1,8 @@
 var I = Main.panel.statusArea['claude-dock@learning.local'];
 var P = I._panel;
 var M = P._manage;
-P._switchTo(P._newChat({cwd: '@ROOT@'}));
-P._showManage('plugins');
+P.switchTo(P.newChat({cwd: '@ROOT@'}));
+P.showManage('plugins');
 M._token++;
 M._top.get_first_child().set_text('github');
 M._list.destroy_all_children();

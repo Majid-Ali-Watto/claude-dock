@@ -1,6 +1,5 @@
 var I = Main.panel.statusArea['claude-dock@learning.local'];
 var P = I._panel;
-P._suggestions.hide();
-P._entry.set_text('Explain @src/extension.js: how does the shortcut open the popup?');
-P._entry.clutter_text.set_cursor_position(-1);
+P.composer.hideSuggestions();
+P.composer.setText('Explain @src/extension.js: how does the shortcut open the popup?');
 'typed';

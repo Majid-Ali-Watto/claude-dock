@@ -13,13 +13,14 @@ import St from 'gi://St';
 import {
     createSkill, listAvailablePlugins, listMcp, listPlugins, listSkillsIn, mcpAddArgs, outcome, runClaude,
     searchPlugins, skillsDir,
-} from '../claude/manage.js';
-import {chipButton, setTooltip, wrappedLabel} from './widgets.js';
+} from '../../claude/manage.js';
+import {setTooltip} from '../widgets/tooltip.js';
+import {chipButton, wrappedLabel} from '../widgets/widgets.js';
 
 const TABS = [
-    ['mcp', 'MCP servers'],
-    ['plugins', 'Plugins'],
-    ['skills', 'Skills'],
+    ['mcp', 'MCP servers', 'MCP servers: the outside tools and data Claude Code can use (add, check, remove).'],
+    ['plugins', 'Plugins', 'Plugins: bundles of commands, agents and skills from marketplaces (find, install, turn on or off).'],
+    ['skills', 'Skills', 'Skills: instructions Claude Code loads when a task needs them (see and create your own).'],
 ];
 const INTRO = {
     mcp: 'MCP servers give Claude extra tools and data, such as your docs, GitHub or a browser. ' +
@@ -70,8 +71,8 @@ export class ManageView {
         this.actor = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style_class: 'qa-manage', x_expand: true, y_expand: true});
         const tabs = new St.BoxLayout({style_class: 'qa-manage-tabs'});
         this._tabButtons = new Map();
-        for (const [id, label] of TABS) {
-            const button = chipButton(label, () => this.show(id));
+        for (const [id, label, tooltip] of TABS) {
+            const button = chipButton(label, () => this.show(id), tooltip);
             button.label = label;
             this._tabButtons.set(id, button);
             tabs.add_child(button);
@@ -119,14 +120,32 @@ export class ManageView {
     }
 
     // A labelled text box in the add form.
+    // Enter in the last one submits (`onActivate`); in the others it moves on. Escape closes the form.
     _field(label, hint, tooltip, onActivate = null) {
         this._form.add_child(new St.Label({text: label, style_class: 'qa-field-label'}));
         const entry = new St.Entry({hint_text: hint, style_class: 'qa-search', can_focus: true, x_expand: true});
         setTooltip(entry, tooltip);
-        if (onActivate)
-            entry.clutter_text.connect('activate', onActivate);
+        entry.clutter_text.connect('activate', () => {
+            if (onActivate) {
+                onActivate();
+                return;
+            }
+            const entries = this._formEntries();
+            entries[entries.indexOf(entry) + 1]?.grab_key_focus();
+        });
+        // Not the popup's own Escape, which would close it and lose what is typed.
+        entry.clutter_text.connect('key-press-event', (_actor, event) => {
+            if (event.get_key_symbol() !== Clutter.KEY_Escape)
+                return Clutter.EVENT_PROPAGATE;
+            this._form.hide();
+            return Clutter.EVENT_STOP;
+        });
         this._form.add_child(entry);
         return entry;
+    }
+
+    _formEntries() {
+        return this._form.get_children().filter(child => child instanceof St.Entry);
     }
 
     // A row of chips in the add form.
@@ -159,6 +178,8 @@ export class ManageView {
                 built = true;
             }
             this._form.visible = !this._form.visible;
+            if (this._form.visible)
+                this._formEntries()[0]?.grab_key_focus();
         }, 'Opens a short form. Nothing is added until you press the button in it.', 'qa-primary'));
         this._top.add_child(row);
     }
@@ -232,22 +253,25 @@ export class ManageView {
     }
 
     // Runs a change to Claude Code's setup with a progress line, then shows how it went above the refreshed list.
+    // A failed change keeps an open form as it was, so what was typed in it can be corrected.
     async _change(working, task) {
         this._busy = true;
-        this._list.opacity = 120;
+        const dimmed = [this._list, this._top, this._form];
+        dimmed.forEach(actor => (actor.opacity = 120)); // its buttons do nothing meanwhile
         this._setStatus(working, 'working');
         let message;
-        let kind = '';
+        let failed = false;
         try {
             message = await task();
         } catch (e) {
             message = e.message;
-            kind = 'error';
+            failed = true;
         }
         this._busy = false;
-        this._list.opacity = 255;
-        this.show();
-        this._setStatus(message, kind);
+        dimmed.forEach(actor => (actor.opacity = 255));
+        if (!failed || !this._form.visible)
+            this.show();
+        this._setStatus(message, failed ? 'error' : '');
     }
 
     // Runs `claude <args>` as a change; the screen then shows `done`, or the command's last line of output.
@@ -340,8 +364,11 @@ export class ManageView {
                 'A marketplace is a catalog of plugins, for example anthropics/claude-plugins-official.', () => add());
             const add = () => {
                 const value = source.get_text().trim();
-                if (!value || looksLikeOption(value))
+                if (!value || looksLikeOption(value)) {
+                    this._setStatus(value ? 'A marketplace can\'t start with "-".'
+                        : 'Type a marketplace, such as anthropics/claude-plugins-official.', 'error');
                     return;
+                }
                 this._available = null;
                 this._claude('Adding the marketplace…', ['plugin', 'marketplace', 'add', value],
                     'Marketplace added. Search above to find its plugins.');
@@ -403,7 +430,8 @@ export class ManageView {
         if (token !== this._token)
             return;
         this._setStatus('');
-        const found = searchPlugins(this._available, query);
+        // An id comes from a marketplace (anyone's), and goes to the CLI as an argument: no options.
+        const found = searchPlugins(this._available, query).filter(p => !looksLikeOption(p.pluginId));
         this._heading(found.length === 0 ? `Nothing found for “${query}”` : `Results for “${query}”`);
         if (found.length === 0)
             this._empty('Try a shorter or different word, such as the language or tool you use.');

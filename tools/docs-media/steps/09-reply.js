@@ -1,6 +1,6 @@
 var I = Main.panel.statusArea['claude-dock@learning.local'];
 var P = I._panel;
-var c = P._active;
+var c = P.active;
 c._record({kind: 'text', text: ' adds the panel button and registers the shortcut:\n\n' +
     '- `Main.wm.addKeybinding(\'toggle-shortcut\', …)` binds **Super+Alt+C**\n' +
     '- its handler calls `this._indicator.menu.toggle()`, which opens or closes the popup\n\n' +
@@ -13,5 +13,5 @@ c.view.setStatus(null);
 var opened = c.view._tools.get('t3');
 opened.details.show();
 opened.chevron.icon_name = 'pan-down-symbolic';
-P._refresh();
+P.refresh();
 'reply';

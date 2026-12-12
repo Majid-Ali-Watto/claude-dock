@@ -15,6 +15,11 @@
 .qa-entry, .qa-entry:hover, .qa-entry:focus { color: #222226; }
 .qa-entry StLabel.hint-text { color: rgba(34, 34, 38, 0.6); }
 
+/* The base colours are too light to read on a light popup. */
+.qa-status, .qa-queued { color: #a8492b; }
+.qa-notice-error, .qa-tool-dot.qa-tool-error, .qa-review-error { color: #c01c28; }
+.qa-context.qa-context-high { color: #9c6e03; }
+
 .qa-tooltip {
   background-color: rgba(250, 250, 250, 0.98);
   color: #1e1e1e;
