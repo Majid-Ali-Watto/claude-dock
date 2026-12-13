@@ -41,7 +41,7 @@ disable: ## Disable the extension
 pack: schemas ## Build a zip for extensions.gnome.org or another machine
 	@mkdir -p $(BUILD)
 	gnome-extensions pack $(SRC) --force --out-dir=$(BUILD) \
-		--extra-source=lib --extra-source=helpers --extra-source=icons --extra-source=styles \
+		--extra-source=lib --extra-source=icons --extra-source=styles \
 		--extra-source=stylesheet-dark.css --extra-source=stylesheet-light.css
 
 test: ## Run the unit tests (no GNOME Shell needed)

@@ -3,7 +3,6 @@
 // A pasted pull request or compare link starts one too (see startLinkReview). The git work is in
 // git.js and review.js; this keeps the state the bar shows. Review chats are throwaway: one idle for a
 // week goes, and a deleted one takes its Claude Code session and its copy of the repository with it.
-import St from 'gi://St';
 
 import {branchChoices, isRepository, listBranches, repoStatus, reviewPrompt, sourceChoices} from '../../git.js';
 import {removeSession} from '../../claude/sessions.js';
@@ -11,6 +10,7 @@ import {fetchNeeded, findPr, isReviewCopy, prepareBranches, prepareLink, project
     from '../../review.js';
 import {BranchList} from './branchList.js';
 import {ReviewBar} from './reviewBar.js';
+import {copyText} from '../clipboard.js';
 
 // A review chat with no activity for this long is deleted (unless pinned, running or in view).
 const REVIEW_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
@@ -350,7 +350,7 @@ export class ReviewController {
                 'its Claude panel, to fix things there.',
             run: () => panel.actions.openInVSCode(chat)},
             {label: 'Copy the review', tooltip: 'Copies Claude\'s findings as text, for a message or a ticket.',
-                run: () => St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, chat.lastReply)},
+                run: () => copyText(chat.lastReply)},
             {label: 'Review again', tooltip: 'Updates both branches and reviews them again, for example after fixing.',
                 run: () => this.start()},
         ];

@@ -67,7 +67,7 @@ find_claude() {
 
 failed=0
 echo "Required to install:"
-need_package gjs gjs "runs the extension's helpers" || failed=1
+need_package gjs gjs "runs the extension's tests" || failed=1
 need_package glib-compile-schemas libglib2.0-bin "compiles the settings schema (libglib2.0-dev-bin on some systems)" || failed=1
 need_package gnome-extensions gnome-shell "installs and enables extensions" || failed=1
 if have gnome-shell; then

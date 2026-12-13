@@ -11,6 +11,6 @@
     "50"
   ],
   "settings-schema": "org.gnome.shell.extensions.claude-dock",
-  "version": 1,
+  "version": 2,
   "url": "https://github.com/Majid-Ali-Watto/claude-dock"
 }

@@ -7,6 +7,7 @@ import Gio from 'gi://Gio';
 import St from 'gi://St';
 
 import {closeMenuOf, popupMenu} from './menus.js';
+import {clipboard as getClipboard, copyText} from '../clipboard.js';
 
 /**
  * Lets the user select a label's text with the mouse and copy it with Ctrl+C. Only for text that is not
@@ -30,7 +31,7 @@ export function makeSelectable(label) {
  * only act on an editable text. Returns false when there was nothing to do.
  */
 function clipboardAction(text, action) {
-    const clipboard = St.Clipboard.get_default();
+    const clipboard = getClipboard();
     const selected = text.get_selection();
     switch (action) {
     case 'all':
@@ -40,7 +41,7 @@ function clipboardAction(text, action) {
     case 'cut':
         if (!selected)
             return false;
-        clipboard.set_text(St.ClipboardType.CLIPBOARD, selected);
+        copyText(selected);
         if (action === 'cut' && text.editable)
             text.delete_selection();
         return true;

@@ -2,12 +2,12 @@
 // mode refuses them, or they are about the popup (its chats, folders and settings).
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
-import St from 'gi://St';
 
 import {effortLabel, modeLabel, modelLabel} from '../../choices.js';
 import {COMMANDS, memoryFiles, resolveFolder} from '../../commands/catalog.js';
 import {COMMAND_VALUES} from '../../commands/completions.js';
 import {formatContext, formatTokens} from '../format.js';
+import {copyText} from '../clipboard.js';
 
 // Commands that take one of a list of values, and the chat option they set.
 const OPTION_COMMANDS = {model: 'model', effort: 'effort', mode: 'permissionMode', permissions: 'permissionMode'};
@@ -48,7 +48,7 @@ export function runLocalCommand(panel, name, argument) {
             panel.say('There is no reply to copy yet.');
             return;
         }
-        St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, chat.lastReply);
+        copyText(chat.lastReply);
         panel.say('Copied the last reply.');
         return;
     case 'export':

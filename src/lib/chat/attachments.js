@@ -24,37 +24,44 @@ const DATA_CACHE_DIR = GLib.build_filenamev([GLib.get_user_cache_dir(), 'claude-
 const PASTE_DIR = GLib.build_filenamev([DATA_CACHE_DIR, 'pasted']);
 const PASTE_MAX_AGE_MS = 24 * 3600 * 1000;
 
-// src/helpers/filePicker.js, relative to this file (src/lib/chat/).
-const PICKER = GLib.canonicalize_filename(
-    '../../helpers/filePicker.js', GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0]));
+const PORTAL = 'org.freedesktop.portal.Desktop';
 
 /**
- * Shows the GTK file chooser (or, with `folder`, the folder chooser) in a
- * helper process. Resolves to the chosen paths ([] if cancelled).
+ * Shows the system file chooser (or, with `folder`, the folder chooser) through the desktop portal,
+ * the way sandboxed apps do: GNOME Shell cannot show GTK dialogs itself. Resolves to the chosen
+ * paths ([] if cancelled).
  */
 export async function pickFiles({folder = false} = {}) {
-    const gjs = GLib.find_program_in_path('gjs');
-    if (!gjs)
-        throw new Error('gjs not found, so the file chooser cannot open');
-    const proc = Gio.Subprocess.new([gjs, '-m', PICKER, ...folder ? ['--folder'] : []],
-        Gio.SubprocessFlags.STDOUT_PIPE);
-    const [stdout] = await new Promise((resolve, reject) => {
-        proc.communicate_utf8_async(null, null, (p, res) => {
-            try {
-                const [, out] = p.communicate_utf8_finish(res);
-                resolve([out ?? '']);
-            } catch (e) {
-                reject(e);
-            }
-        });
+    const bus = Gio.DBus.session;
+    const token = `claudedock${GLib.random_int_range(0, 1e9)}`;
+    // The portal answers on a request object whose path is known before the call.
+    const sender = bus.get_unique_name().substring(1).replaceAll('.', '_');
+    const request = `/org/freedesktop/portal/desktop/request/${sender}/${token}`;
+    const uris = await new Promise((resolve, reject) => {
+        const id = bus.signal_subscribe(PORTAL, 'org.freedesktop.portal.Request', 'Response', request, null,
+            Gio.DBusSignalFlags.NONE, (_bus, _sender, _path, _iface, _name, params) => {
+                bus.signal_unsubscribe(id);
+                const [code, results] = params.deepUnpack();
+                // 0 = chosen; 1 = cancelled; 2 = ended some other way.
+                resolve(code === 0 ? results.uris.deepUnpack() : []);
+            });
+        const options = {
+            handle_token: GLib.Variant.new_string(token),
+            multiple: GLib.Variant.new_boolean(!folder),
+            directory: GLib.Variant.new_boolean(folder),
+        };
+        bus.call(PORTAL, '/org/freedesktop/portal/desktop', 'org.freedesktop.portal.FileChooser', 'OpenFile',
+            new GLib.Variant('(ssa{sv})', ['', folder ? 'Choose the folder Claude works in' : 'Attach files for Claude', options]),
+            null, Gio.DBusCallFlags.NONE, -1, null, (_bus, res) => {
+                try {
+                    _bus.call_finish(res);
+                } catch (e) {
+                    bus.signal_unsubscribe(id);
+                    reject(new Error(`The file chooser could not open: ${e.message}`));
+                }
+            });
     });
-    // One JSON list: a file name may contain a newline.
-    try {
-        const paths = JSON.parse(stdout.trim() || '[]');
-        return Array.isArray(paths) ? paths.filter(p => typeof p === 'string' && p.startsWith('/')) : [];
-    } catch {
-        throw new Error('The file chooser gave an answer that could not be read.');
-    }
+    return uris.filter(uri => uri.startsWith('file://')).map(uri => GLib.filename_from_uri(uri)[0]);
 }
 
 /** Makes an attachment from a path: small images inline, everything else by path. */

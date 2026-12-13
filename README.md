@@ -132,7 +132,6 @@ src/                    the extension, as installed
   lib/review.js         PR links, which branches to keep and update, temporary copies
   lib/ui/               indicator (panel button); panel/ (the popup: coordinator, message box, chat actions, commands),
                         review/ (review bar and reviews), views/ (chat view, lists, MCP/plugins/skills screens), widgets/
-  helpers/              subprocess helpers (GTK file chooser)
   icons/, styles/, schemas/
 tests/                  unit tests
 tools/                  development scripts (setup check, nested Shell, docs media)

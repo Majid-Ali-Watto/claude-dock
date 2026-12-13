@@ -1,7 +1,6 @@
 // What can be done with a whole chat from the popup: fork it (from a message, optionally putting the
 // files back), rewind it, share it, or move it to VS Code.
 import GLib from 'gi://GLib';
-import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
@@ -11,6 +10,7 @@ import {modelLabel} from '../../choices.js';
 import {openInVSCode} from '../../commands/catalog.js';
 import {writeText} from '../../files.js';
 import {menuUnder} from '../widgets/menus.js';
+import {copyText} from '../clipboard.js';
 
 // Put in VS Code's message box when a chat that was working is moved there (you press Enter to send).
 const CONTINUE_PROMPT = 'This chat was moved to VS Code while you were working. Continue the task you were on.';
@@ -175,7 +175,7 @@ export class ChatActions {
                 Main.notify('Claude Dock', `Saved the chat to ${path.replace(GLib.get_home_dir(), '~')}`);
                 return;
             }
-            St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, text);
+            copyText(text);
             Main.notify('Claude Dock', how === 'copy'
                 ? 'Copied the chat as Markdown. Paste it into any AI to continue there.'
                 : 'Copied the messages as Markdown.');

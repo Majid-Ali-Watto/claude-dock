@@ -8,6 +8,7 @@ import St from 'gi://St';
 
 import {makeSelectable} from './textEditing.js';
 import {setTooltip} from './tooltip.js';
+import {copyText} from '../clipboard.js';
 
 /**
  * Runs `callback` before the next redraw (`laterAdd`), like Meta's "laters". GNOME Shell 46 moved them
@@ -86,7 +87,7 @@ export function copyIconButton(getText, tooltipText, {size = 12, accessibleName 
     });
     setTooltip(button, tooltipText);
     button.connect('clicked', () => {
-        St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, typeof getText === 'function' ? getText() : getText);
+        copyText(typeof getText === 'function' ? getText() : getText);
         showCopied(button, () => {
             button.child.icon_name = 'object-select-symbolic';
         }, () => {

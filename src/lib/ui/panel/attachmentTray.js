@@ -7,6 +7,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {attachmentFromImageBytes, attachmentFromPath, attachmentFromText, pickFiles} from '../../chat/attachments.js';
 import {attachmentChip, ChipRow} from '../widgets/widgets.js';
+import {clipboard as getClipboard} from '../clipboard.js';
 
 // How long the popup waits to leave the screen before the screenshot tool starts.
 const SCREENSHOT_DELAY_MS = 350;
@@ -65,7 +66,7 @@ export class AttachmentTray {
      * Returns false to let text paste normally.
      */
     paste() {
-        const clipboard = St.Clipboard.get_default();
+        const clipboard = getClipboard();
         const types = clipboard.get_mimetypes(St.ClipboardType.CLIPBOARD);
         if (types.includes('text/uri-list')) {
             clipboard.get_content(St.ClipboardType.CLIPBOARD, 'text/uri-list', (_c, bytes) => {
@@ -153,7 +154,7 @@ export class AttachmentTray {
  */
 export function readSelection() {
     return new Promise(resolve => {
-        const clipboard = St.Clipboard.get_default();
+        const clipboard = getClipboard();
         const texts = {selected: null, copied: null};
         let waiting = 2;
         const arrived = () => {
