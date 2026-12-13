@@ -33,9 +33,6 @@ export function runLocalCommand(panel, name, argument) {
     case 'exit':
         panel.host.close();
         return;
-    case 'reload':
-        panel.host.close();
-        return panel.reload();
     case 'stop':
         chat.stop();
         return;

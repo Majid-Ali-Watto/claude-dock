@@ -1,7 +1,7 @@
 {
-  "uuid": "claude-dock@learning.local",
+  "uuid": "claude-dock@majid-ali-watto.github.io",
   "name": "Claude Dock",
-  "description": "A top-bar popup for Claude Code: chat, PR reviews, MCP servers, plugins and skills, with chats shared with the terminal and VS Code.",
+  "description": "A top-bar popup for Claude Code: chat, PR reviews, MCP servers, plugins and skills, with chats shared with the terminal and VS Code. Unofficial: not affiliated with Anthropic.",
   "shell-version": [
     "45",
     "46",

@@ -1,4 +1,4 @@
-var I = Main.panel.statusArea['claude-dock@learning.local'];
+var I = Main.panel.statusArea['claude-dock@majid-ali-watto.github.io'];
 var P = I._panel;
 var c = P.active;
 P.composer.hideSuggestions();

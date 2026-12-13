@@ -11,18 +11,18 @@
 #   sleep:N     wait N seconds (requests and file loading are asynchronous)
 #   shot:NAME   screenshot to build/shots/NAME.png
 #
-# Example: tools/nested-shell.sh 'js:Main.panel.statusArea["claude-dock@learning.local"].menu.open()' sleep:1 shot:open
+# Example: tools/nested-shell.sh 'js:Main.panel.statusArea["claude-dock@majid-ali-watto.github.io"].menu.open()' sleep:1 shot:open
 # The Shell's log (and any JS errors) is written to build/nested-shell.log.
 set -eu
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-UUID=claude-dock@learning.local
+UUID=claude-dock@majid-ali-watto.github.io
 
 if [ "${QA_NESTED_INNER:-}" != 1 ]; then
     # Start again in a clean environment: variables from sandboxes such as the
     # VS Code snap (GTK_PATH, GSETTINGS_SCHEMA_DIR, …) make the nested Shell crash.
     DATA=$(mktemp -d)
-    # Its own cache too (reload copies and review copies go there), so nothing is left in yours.
+    # Its own cache too (review copies go there), so nothing is left in yours.
     # Its own runtime folder too: GNOME Shell keeps a crash marker there
     # (gnome-shell-disable-extensions) for its first 60 s. Killed sooner in the
     # real folder, the nested Shell leaves the marker behind, and the real

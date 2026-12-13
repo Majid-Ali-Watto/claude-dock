@@ -1,10 +1,10 @@
 # Claude Dock: GNOME Shell extension. Run `make help` for targets.
-UUID        := claude-dock@learning.local
+UUID        := claude-dock@majid-ali-watto.github.io
 SRC         := src
 BUILD       := build
 INSTALL_DIR := $(HOME)/.local/share/gnome-shell/extensions/$(UUID)
 
-.PHONY: help deps schemas install install-pack uninstall enable disable reload pack test prefs logs docs-media clean
+.PHONY: help deps schemas install install-pack uninstall enable disable pack test prefs logs docs-media clean
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -37,9 +37,6 @@ enable: ## Enable the extension
 
 disable: ## Disable the extension
 	gnome-extensions disable $(UUID)
-
-reload: schemas ## Load the changed code into the running Shell (no logout); the extension must be enabled
-	gsettings --schemadir $(SRC)/schemas set org.gnome.shell.extensions.claude-dock reload-request $$(date +%s)
 
 pack: schemas ## Build a zip for extensions.gnome.org or another machine
 	@mkdir -p $(BUILD)

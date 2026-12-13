@@ -53,14 +53,13 @@ export class ChatPanel {
      * screenshot, close() closes it, and `isActive` tells whether it is on screen.
      * `icons` are {send, stop, vscode, review}.
      */
-    constructor({store, settings, client, planUsage, host, icons, openPreferences, reload}) {
+    constructor({store, settings, client, planUsage, host, icons, openPreferences}) {
         this.store = store;
         this.settings = settings;
         this.client = client;
         this.host = host;
         this._planUsage = planUsage;
         this._openPreferences = openPreferences;
-        this._reload = reload;
         this._planTimerId = 0;
         this._focusIdleId = 0;
         this._active = null;
@@ -394,10 +393,6 @@ export class ChatPanel {
     openPreferences() {
         this.host.release();
         this._openPreferences();
-    }
-
-    reload() {
-        return this._reload();
     }
 
     /** Brings the header, the list, the review bar and the message box up to date. */

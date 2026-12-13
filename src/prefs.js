@@ -86,12 +86,12 @@ export default class ClaudeDockPreferences extends ExtensionPreferences {
         window.add(page);
     }
 
-    // Turning the extension off and on, and reloading its code after edits.
+    // Turning the extension off and on.
     _extensionGroup(settings) {
         const shell = new Gio.Settings({schema_id: 'org.gnome.shell'});
         const group = new Adw.PreferencesGroup({
             title: 'Extension',
-            description: 'Turn Claude Dock off and on, or load its code again after editing it.',
+            description: 'Turn Claude Dock off and on.',
         });
 
         // On means: listed as enabled, not listed as disabled, and user extensions not switched off.
@@ -105,25 +105,11 @@ export default class ClaudeDockPreferences extends ExtensionPreferences {
             tooltip_text: 'The same as the switch in the Extensions app, or `gnome-extensions enable|disable`.',
             active: isOn(),
         });
-        const reloadRow = new Adw.ActionRow({
-            title: 'Reload the code',
-            subtitle: 'Loads the extension\'s files again without logging out (also /reload in the popup, ' +
-                'or `make reload`). Running chats are stopped. Changes to the settings schema and ' +
-                'metadata.json still need the extension turned off and on, or a new login.',
-            tooltip_text: 'For development: after editing the extension\'s files, this makes the running ' +
-                'Shell use them. It does nothing while the extension is off.',
-        });
-        const reloadButton = new Gtk.Button({label: 'Reload now', valign: Gtk.Align.CENTER});
-        reloadButton.connect('clicked', () => settings.set_uint('reload-request', settings.get_uint('reload-request') + 1));
-        reloadRow.add_suffix(reloadButton);
-        reloadRow.activatable_widget = reloadButton;
-
         let changing = false;
         const refresh = () => {
             changing = true;
             onRow.active = isOn();
             changing = false;
-            reloadRow.sensitive = onRow.active;
         };
         onRow.connect('notify::active', () => {
             if (changing)
@@ -136,13 +122,10 @@ export default class ClaudeDockPreferences extends ExtensionPreferences {
                 console.error(`Could not run gnome-extensions: ${e.message}`);
                 refresh();
             }
-            reloadRow.sensitive = onRow.active;
         });
         for (const key of ['enabled-extensions', 'disabled-extensions', 'disable-user-extensions'])
             shell.connect(`changed::${key}`, refresh);
-        reloadRow.sensitive = onRow.active;
         group.add(onRow);
-        group.add(reloadRow);
         return group;
     }
 }

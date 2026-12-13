@@ -27,7 +27,6 @@ export const COMMANDS = [
     ['init', 'Create a CLAUDE.md describing this folder', 'cli'],
     ['code-review', 'Review the current changes for bugs', 'cli'],
     ['security-review', 'Review the pending changes for security issues', 'cli'],
-    ['reload', 'Reload this extension\'s code after editing it (no logout)', 'local'],
     ['folder', 'Choose the folder Claude works in ("none": chat without a folder)', 'local', true],
     ['vscode', 'Continue this chat in VS Code', 'local'],
     ['memory', 'Open your CLAUDE.md memory files', 'local'],

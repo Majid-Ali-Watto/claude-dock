@@ -2,6 +2,8 @@
 
 Claude Dock puts Claude Code in your GNOME top bar: a chat popup modelled on the Claude Code panel in VS Code, with PR reviews, MCP server, plugin and skill management, and sign-in and setup help. Press **Super+Alt+C** (or click the Claude icon in the top bar), type a message and press Enter. Shift+Enter starts a new line. It is a GNOME Shell extension (versions 45 to 50) for Ubuntu, Fedora, Debian, Arch and other Linux desktops that use GNOME, and an open-source way to use Anthropic's Claude Code AI coding assistant without leaving the desktop.
 
+Claude Dock is an independent project and is not affiliated with or endorsed by Anthropic. "Claude" and the Claude logo are Anthropic's trademarks.
+
 It runs the Claude Code CLI, so it uses the same sign-in, settings, skills and MCP servers as Claude Code in your terminal and VS Code, and shares its chats with them.
 
 <p align="center"><img src="docs/images/demo.gif" alt="Demo: opening the popup from the top bar, using / commands and @ files, a reply with tool calls and token usage, quick mode, and the chat list" width="594"></p>
@@ -48,7 +50,7 @@ The extension doesn't call the Claude API itself. Each message starts the Claude
 - **Replies** stream in with Markdown: bold, code, code blocks, lists and tables; each code block has a copy button. Each tool call is one line with a status dot, like in the Claude Code panel in VS Code; click it to see the command, the lines an edit changes (green and red) or the output. A to-do list Claude keeps is shown as a checklist, and when Claude asks to edit a file the approval shows the change.
 - **Quick mode** (the **Quick** chip, `/quick`, or Settings): messages go without Claude Code's tools, MCP servers and skills, so a question costs about 4k input tokens instead of about 64k. Claude can't read files or run commands; small text files you attach are sent inline. Claude Code's own context handling still applies (auto-compact, `/compact`, `/context`).
 - **Token usage.** Each reply shows its input (and how much came from cache) and output tokens; the toolbar shows how full the chat's context window is, highlighted above 80%; compactions are noted in the chat. `/status` shows the chat's totals and their API list-price equivalent.
-- **Reload and on/off.** Settings has an **Extension enabled** switch and a **Reload now** button; `/reload` in the popup and `make reload` do the same. Reloading loads the extension's edited files into the running Shell without logging out (running chats are stopped and can be resumed; changes to the settings schema or `metadata.json` still need the extension turned off and on).
+- **On/off.** Settings has an **Extension enabled** switch (the same as the one in the Extensions app).
 - **Toolbar.** Hover any control for a tooltip. The working folder is in the header.
 
   ![The toolbar](docs/images/toolbar.png)
@@ -87,7 +89,7 @@ make enable
 
 For development, `make install` links `src/` instead, so the Shell loads whatever is in your working tree (including uncommitted edits and pulled changes) at the next login.
 
-Log out and back in to load it, and again after each change: GNOME on Wayland can't reload extensions in place.
+Log out and back in to load it, and again after each change: GNOME on Wayland can't reload extensions in place. To try UI changes without logging out, use `tools/nested-shell.sh`.
 
 Settings: `make prefs`. Change the shortcuts (`toggle-shortcut` opens the popup, `ask-selection-shortcut` asks about the selection):
 
@@ -115,7 +117,6 @@ gsettings --schemadir src/schemas set org.gnome.shell.extensions.claude-dock ask
 | `make test` | Unit tests (no GNOME Shell needed) |
 | `tools/nested-shell.sh STEP...` | Runs the extension in a headless nested Shell and takes screenshots, without touching your session. See the comment at the top of the script |
 | `make deps` | Check what the extension needs (Claude Code, git, gh, …) and offer to install it; runs before `make install` |
-| `make reload` | Load the edited code and styles into the running Shell, no logout (same as `/reload` or Settings → Reload now) |
 | `make logs` | Follow GNOME Shell's log |
 | `make pack` | Build a zip in `build/` |
 | `make docs-media` | Regenerate the screenshots and demo GIF in `docs/images/` (scripted, no requests to Claude) |

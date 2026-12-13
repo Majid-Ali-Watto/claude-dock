@@ -1,4 +1,4 @@
-var I = Main.panel.statusArea['claude-dock@learning.local'];
+var I = Main.panel.statusArea['claude-dock@majid-ali-watto.github.io'];
 var P = I._panel;
 I.menu.open();
 // The usage strip unfolded: each limit with its percentage, reset time and a thin bar.

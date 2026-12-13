@@ -21,14 +21,10 @@ import {replyPreview} from './format.js';
 import {ChatPanel} from './panel/panel.js';
 import {findClaudeLogos} from './claudeIcon.js';
 
-// A GObject type name can be registered once. The same file loaded again from a copy
-// (extension.js, reload) has another path, so the name carries a hash of it.
-const TYPE_NAME = `ClaudeDockIndicator_${GLib.compute_checksum_for_string(GLib.ChecksumType.MD5, import.meta.url, -1).slice(0, 8)}`;
-
-export const ClaudeDockIndicator = GObject.registerClass({GTypeName: TYPE_NAME},
+export const ClaudeDockIndicator = GObject.registerClass(
 class ClaudeDockIndicator extends PanelMenu.Button {
     /** `path` is the extension's folder, for its icons. */
-    _init({settings, openPreferences, reload, path}) {
+    _init({settings, openPreferences, path}) {
         super._init(0.0, 'Claude Dock');
         this._settings = settings;
         this._client = new ClaudeClient(settings);
@@ -48,8 +44,6 @@ class ClaudeDockIndicator extends PanelMenu.Button {
             review: iconFile('review-symbolic.svg'),
         };
         this._openPreferences = openPreferences;
-        this._reload = reload;
-        this.saved = Promise.resolve(); // set by destroy(): resolves when chats are on disk
         this._icon = new St.Icon({
             gicon: this._fallbackIcon,
             style_class: 'system-status-icon',
@@ -91,7 +85,6 @@ class ClaudeDockIndicator extends PanelMenu.Button {
             },
             icons: this._icons,
             openPreferences: this._openPreferences,
-            reload: this._reload,
         });
         const item = new PopupMenu.PopupBaseMenuItem({reactive: false, can_focus: false, style_class: 'qa-item'});
         item.add_child(this._panel.actor);
@@ -208,7 +201,7 @@ class ClaudeDockIndicator extends PanelMenu.Button {
         this._planUsage.destroy();
         this._unsubscribe();
         this._panel.destroy();
-        this.saved = this._store.destroy();
+        this._store.destroy();
         this._source?.destroy();
         this._client = null;
         super.destroy();

@@ -1,4 +1,4 @@
-var I = Main.panel.statusArea['claude-dock@learning.local'];
+var I = Main.panel.statusArea['claude-dock@majid-ali-watto.github.io'];
 var P = I._panel;
 var M = P._manage;
 // What the popup shows when Claude Code is installed but nobody is signed in.

@@ -1,5 +1,5 @@
 // Claude asks before writing a file; the buttons are live but nothing is sent anywhere.
-var I = Main.panel.statusArea['claude-dock@learning.local'];
+var I = Main.panel.statusArea['claude-dock@majid-ali-watto.github.io'];
 var P = I._panel;
 I._settings.set_boolean('quick-mode', false);
 P.switchTo(P.newChat({cwd: '@ROOT@'}));
