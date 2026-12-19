@@ -133,7 +133,8 @@ export function parseFrontmatter(text) {
 
 /** The text of a new skill's SKILL.md. */
 export function skillTemplate(name, description) {
-    return `---\nname: ${name}\ndescription: ${description.replace(/\n/g, ' ')}\n---\n\n` +
+    // A folded block needs no escaping, so ": ", "#" or quotes in the description stay valid YAML.
+    return `---\nname: ${name}\ndescription: >-\n  ${description.replace(/\s*\n\s*/g, ' ').trim()}\n---\n\n` +
         'Describe here what Claude should do when this skill applies.\n';
 }
 

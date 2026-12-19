@@ -40,6 +40,8 @@ export function searchesPlugins() {
 export function readsSkillFrontmatter() {
     const text = skillTemplate('commit-helper', 'Writes commit messages');
     equal(parseFrontmatter(text), {name: 'commit-helper', description: 'Writes commit messages'}, 'round trip');
+    equal(parseFrontmatter(skillTemplate('x', 'Use when: tests fail # ci "now"')).description,
+        'Use when: tests fail # ci "now"', 'YAML-special characters survive');
     equal(parseFrontmatter('no block'), {name: '', description: ''}, 'none');
     equal(parseFrontmatter('---\ndescription: "Quoted: yes"\n---\n').description, 'Quoted: yes', 'quotes dropped');
 }

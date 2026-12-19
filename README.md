@@ -140,6 +140,17 @@ docs/images/            README screenshots, demo GIF, diagram
 
 `CLAUDE.md` has the architecture notes and the non-obvious rules.
 
+## Author and contact
+
+**Majid Ali**, Full Stack Web Developer (Islamabad, Pakistan).
+
+- Email: [majidaliqau@gmail.com](mailto:majidaliqau@gmail.com)
+- Portfolio: [majidev.netlify.app](https://majidev.netlify.app)
+- LinkedIn: [majid-ali-074b97245](https://www.linkedin.com/in/majid-ali-074b97245/)
+- GitHub: [@Majid-Ali-Watto](https://github.com/Majid-Ali-Watto)
+
+Bug reports and ideas: [open an issue](https://github.com/Majid-Ali-Watto/claude-dock/issues).
+
 ## License
 
 [MIT](LICENSE). The Claude logo seen in the screenshots is Anthropic's artwork, not part of this project and not covered by this license; "Claude" and "Claude Code" are Anthropic's names, and this project is not affiliated with or endorsed by Anthropic.
