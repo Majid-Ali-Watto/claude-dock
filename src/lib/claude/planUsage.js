@@ -99,6 +99,28 @@ export class PlanUsage {
 
 const order = id => (id === 'session' ? 0 : id === 'week' ? 1 : 2);
 
+// A window this full is worth a notification (the panel badge shows from 80%).
+export const ALERT_PERCENT = 90;
+
+/**
+ * What changed between two lists of windows that is worth telling the user, as [{window, kind}]: kind
+ * 'limited' when a window has just run out, 'high' when it has just passed ALERT_PERCENT. A window seen
+ * for the first time says nothing: the badge already shows how full it is.
+ */
+export function usageAlerts(before, after) {
+    const alerts = [];
+    for (const window of after) {
+        const old = before.find(w => w.id === window.id);
+        if (!old)
+            continue;
+        if (window.limited && !old.limited)
+            alerts.push({window, kind: 'limited'});
+        else if (!window.limited && window.percent >= ALERT_PERCENT && old.percent < ALERT_PERCENT)
+            alerts.push({window, kind: 'high'});
+    }
+    return alerts;
+}
+
 const RATE_LIMIT_WINDOWS = {
     five_hour: ['session', 'Session (5h)'],
     seven_day: ['week', 'Week'],

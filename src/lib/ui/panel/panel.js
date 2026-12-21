@@ -21,7 +21,7 @@ import {effortLabel, modeLabel, modelLabel, nextMode} from '../../choices.js';
 import {fileType} from '../../files.js';
 import {parsePrLink} from '../../review.js';
 import {findCommand, openInTerminal} from '../../commands/catalog.js';
-import {listSessions} from '../../claude/sessions.js';
+import {listSessions, searchSessions} from '../../claude/sessions.js';
 import {ReviewController} from '../review/reviewController.js';
 import {ChatList} from '../views/chatList.js';
 import {FolderList} from '../views/folderList.js';
@@ -258,6 +258,9 @@ export class ChatPanel {
         chat.cwd ??= this._workingDirectory();
         return chat.enqueue(prompt, attachments, this.client, {
             model: this.option('model'),
+            // A key added by a newer version isn't in the schema a running Shell loaded: treat it as unset.
+            fallbackModel: this.settings.settings_schema.has_key('fallback-model')
+                ? this.settings.get_string('fallback-model') : '',
             effort: this.option('effort'),
             permissionMode: this.option('permissionMode'),
             // A review reads the repository, so it needs the tools quick mode takes away.
@@ -493,10 +496,11 @@ export class ChatPanel {
             () => this.showBody(this._bodyName === 'new' ? 'chat' : 'new'), '',
             'New chat or review: start a new chat in this folder, in another folder, or review a repository\'s ' +
             'branch. Each is a chat of its own, in the chat list.'));
-        header.add_child(iconButton('application-x-addon-symbolic', 'MCP servers, plugins and skills',
+        header.add_child(iconButton('application-x-addon-symbolic', 'Claude Code setup',
             () => this.showManage(this._bodyName !== 'manage' ? 'mcp' : null), '',
-            'MCP servers, plugins and skills: add, remove and sign in to the tools Claude can use. ' +
-            'The changes apply to Claude Code everywhere (terminal and VS Code too).'));
+            'MCP servers, plugins, skills and agents: add, remove and sign in to the tools Claude can use. ' +
+            'The changes apply to Claude Code everywhere (terminal and VS Code too). Also its memory files, ' +
+            'hooks and the sessions running now.'));
         header.add_child(iconButton('emblem-system-symbolic', 'Settings', () => this.openPreferences(), '',
             'Settings: default model, effort, permission mode, quick mode and working folder'));
         return header;
@@ -514,6 +518,7 @@ export class ChatPanel {
             onFork: chat => this.actions.fork(chat),
             onPin: chat => this._pin(chat),
             vscodeIcon: icons.vscode,
+            searchSessions,
         });
         this._manage = new ManageView({
             getArgv: () => this.client.command(),

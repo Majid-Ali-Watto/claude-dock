@@ -8,6 +8,7 @@ import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 
 import {fileType} from '../files.js';
+import {configDir} from '../claude/sessions.js';
 
 /**
  * [name, description, where it runs, takes an argument]. Most-used first.
@@ -45,6 +46,7 @@ export const COMMANDS = [
     ['recap', 'Summarise the conversation so far', 'cli'],
     ['goal', 'Give Claude a goal to work towards', 'cli', true],
     ['mcp', 'Manage MCP servers', 'local'],
+    ['agents', 'Manage subagents', 'local'],
     ['config', 'Show or change Claude Code settings', 'cli'],
     ['output-style', 'Show or choose the output style', 'cli'],
     ['advisor', 'Turn the advisor model on or off', 'cli', true],
@@ -259,14 +261,27 @@ function runAndWait(argv) {
     });
 }
 
+/**
+ * Where Claude Code looks for memory when it runs in `cwd`, in the order it loads them: the user's file in
+ * `userDir` (its own folder), then each folder from the top down to `cwd` (CLAUDE.md, .claude/CLAUDE.md, CLAUDE.local.md).
+ */
+export function memoryPaths(cwd, userDir) {
+    const folders = [];
+    for (let dir = cwd; dir && dir !== '/'; dir = GLib.path_get_dirname(dir))
+        folders.unshift(dir);
+    return [
+        GLib.build_filenamev([userDir, 'CLAUDE.md']),
+        ...folders.flatMap(dir => [
+            GLib.build_filenamev([dir, 'CLAUDE.md']),
+            GLib.build_filenamev([dir, '.claude', 'CLAUDE.md']),
+            GLib.build_filenamev([dir, 'CLAUDE.local.md']),
+        ]),
+    ];
+}
+
 /** The CLAUDE.md files Claude Code reads for `cwd` that exist, user file first. */
 export async function memoryFiles(cwd) {
-    const paths = [
-        GLib.build_filenamev([GLib.get_home_dir(), '.claude', 'CLAUDE.md']),
-        GLib.build_filenamev([cwd, 'CLAUDE.md']),
-        GLib.build_filenamev([cwd, '.claude', 'CLAUDE.md']),
-        GLib.build_filenamev([cwd, 'CLAUDE.local.md']),
-    ];
+    const paths = memoryPaths(cwd, configDir());
     const types = await Promise.all(paths.map(fileType));
     return paths.filter((_, i) => types[i] === Gio.FileType.REGULAR);
 }

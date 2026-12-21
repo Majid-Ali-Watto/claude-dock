@@ -1,6 +1,6 @@
 import GLib from 'gi://GLib';
 
-import {COMMANDS, findCommand, parseVSCodeWindows, pickVSCodeWindow, resolveFolder, titledVSCodeWindows, vscodeUrl} from '../src/lib/commands/catalog.js';
+import {COMMANDS, findCommand, memoryPaths, parseVSCodeWindows, pickVSCodeWindow, resolveFolder, titledVSCodeWindows, vscodeUrl} from '../src/lib/commands/catalog.js';
 import {equal, ok} from './assert.js';
 
 export function catalogIsWellFormed() {
@@ -52,4 +52,13 @@ export function sameNamedFoldersAreBothListed() {
     const twins = [{id: 3, title: 'a.js - app - Visual Studio Code'}, {id: 4, title: 'app - Visual Studio Code - Insiders'}];
     equal(titledVSCodeWindows(twins, '/p/app').map(w => w.id), [3, 4], 'both match by name');
     equal(titledVSCodeWindows(twins, '/p/other'), [], 'none for another folder');
+}
+
+export function listsMemoryFromTheTopDown() {
+    equal(memoryPaths('/home/u/proj', '/home/u/.claude'), [
+        '/home/u/.claude/CLAUDE.md',
+        '/home/CLAUDE.md', '/home/.claude/CLAUDE.md', '/home/CLAUDE.local.md',
+        '/home/u/CLAUDE.md', '/home/u/.claude/CLAUDE.md', '/home/u/CLAUDE.local.md',
+        '/home/u/proj/CLAUDE.md', '/home/u/proj/.claude/CLAUDE.md', '/home/u/proj/CLAUDE.local.md',
+    ], 'user file, then each folder down to the working one');
 }

@@ -14,10 +14,10 @@ import * as Config from 'resource:///org/gnome/shell/misc/config.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
 import {ClaudeClient} from '../claude/client.js';
-import {PlanUsage} from '../claude/planUsage.js';
+import {PlanUsage, usageAlerts} from '../claude/planUsage.js';
 import {cleanUpPastes} from '../chat/attachments.js';
 import {ChatStore} from '../chat/store.js';
-import {replyPreview} from './format.js';
+import {formatResetTime, replyPreview} from './format.js';
 import {ChatPanel} from './panel/panel.js';
 import {findClaudeLogos} from './claudeIcon.js';
 
@@ -61,11 +61,14 @@ class ClaudeDockIndicator extends PanelMenu.Button {
             this._updateIcon();
         }).catch(e => console.warn(`Claude Dock: no Claude logo: ${e.message}`));
 
+        this._usageSeen = []; // the windows as last seen, to notice when one fills up
+        this._resetTimers = new Map(); // window id → timeout that says it has reset
         this._planUsage = new PlanUsage(this._client, usage => {
             if (this._destroyed)
                 return; // a refresh that was running ended after destroy
             this._panel.updatePlan(usage);
             this._updateBadge();
+            this._usageChanged(usage.windows);
         });
 
         const menu = this.menu;
@@ -136,7 +139,33 @@ class ClaudeDockIndicator extends PanelMenu.Button {
         this._updateIcon();
     }
 
-    // A desktop notification that opens `chat` when clicked. `actions` ([{label, run}]) become its buttons.
+    // Notifies when a usage window passes 90% or runs out, and again when one that ran out resets,
+    // so nobody has to keep opening the popup to see whether they can carry on.
+    _usageChanged(windows) {
+        for (const {window, kind} of usageAlerts(this._usageSeen, windows)) {
+            const resets = window.resetsAt ? `resets ${formatResetTime(window.resetsAt)}` : 'resets later';
+            if (kind === 'high') {
+                this._notify(null, `${window.label}: ${window.percent}% of your limit used`,
+                    `It ${resets}. Quick mode and a smaller model make it last longer.`);
+                continue;
+            }
+            this._notify(null, `${window.label}: limit reached`, `Claude can't answer until it ${resets}.`);
+            if (!window.resetsAt || this._resetTimers.has(window.id))
+                continue;
+            // GLib timeouts take an unsigned 32-bit ms count; a weekly reset fits (about 49 days do).
+            const delay = Math.max(0, window.resetsAt - Date.now()) + 60 * 1000;
+            this._resetTimers.set(window.id, GLib.timeout_add(GLib.PRIORITY_DEFAULT, delay, () => {
+                this._resetTimers.delete(window.id);
+                this._notify(null, `${window.label}: limit has reset`, 'You can use Claude again.');
+                this._planUsage.refresh();
+                return GLib.SOURCE_REMOVE;
+            }));
+        }
+        this._usageSeen = windows;
+    }
+
+    // A desktop notification that opens `chat` (the popup when null) when clicked. `actions` ([{label, run}])
+    // become its buttons.
     _notify(chat, title, body, actions = []) {
         // Shell 45 builds sources and notifications from positional arguments, and its notifications can't
         // carry our icon or open the chat: a plain notification is shown instead.
@@ -152,7 +181,7 @@ class ClaudeDockIndicator extends PanelMenu.Button {
             Main.messageTray.add(this._source);
         }
         const notification = new MessageTray.Notification({source: this._source, title, body});
-        notification.connect('activated', () => this._openChat(chat));
+        notification.connect('activated', () => (chat ? this._openChat(chat) : this.menu.open()));
         for (const {label, run} of actions)
             notification.addAction(label, run);
         this._source.addNotification(notification);
@@ -198,6 +227,8 @@ class ClaudeDockIndicator extends PanelMenu.Button {
 
     destroy() {
         this._destroyed = true;
+        for (const id of this._resetTimers.values())
+            GLib.source_remove(id);
         this._planUsage.destroy();
         this._unsubscribe();
         this._panel.destroy();

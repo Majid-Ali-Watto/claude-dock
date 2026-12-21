@@ -1,4 +1,4 @@
-import {mcpAddArgs, parseFrontmatter, parseMcpList, searchPlugins, skillTemplate} from '../src/lib/claude/manage.js';
+import {agentTemplate, mcpAddArgs, parseFrontmatter, parseHooks, parseMcpList, parseRunning, searchPlugins, skillTemplate} from '../src/lib/claude/manage.js';
 import {equal, ok} from './assert.js';
 
 export function parsesMcpList() {
@@ -49,4 +49,29 @@ export function readsSkillFrontmatter() {
 export function readsFoldedDescriptions() {
     const text = '---\nname: babysit\ndescription: >\n  Watch a pull request\n  until it is ready.\nallowed-tools: x\n---\nbody';
     equal(parseFrontmatter(text), {name: 'babysit', description: 'Watch a pull request until it is ready.'}, 'folded');
+}
+
+export function writesAnAgentThatParsesBack() {
+    const text = agentTemplate('test-runner', 'after changes: run "tests"\nand report');
+    equal(parseFrontmatter(text), {name: 'test-runner', description: 'after changes: run "tests" and report'}, 'round trip');
+}
+
+export function readsHooks() {
+    const settings = JSON.stringify({hooks: {
+        PreToolUse: [{matcher: 'Bash', hooks: [{type: 'command', command: 'check.sh'}]}],
+        Stop: [{hooks: [{type: 'command', command: 'notify-send done'}, {type: 'http', url: 'https://h/x'}]}],
+        Bad: 'not a list',
+    }});
+    equal(parseHooks(settings, 'Yours').map(h => [h.event, h.matcher, h.type, h.command]), [
+        ['PreToolUse', 'Bash', 'command', 'check.sh'], ['Stop', '', 'command', 'notify-send done'], ['Stop', '', 'http', 'https://h/x'],
+    ], 'every hook, whatever its type');
+    equal(parseHooks('{broken', 'x'), [], 'unreadable');
+    equal(parseHooks('{"model": "opus"}', 'x'), [], 'no hooks');
+}
+
+export function readsRunningSessions() {
+    const list = parseRunning(JSON.stringify([{pid: 1, cwd: '/p', kind: 'background', startedAt: 5, sessionId: 's', name: 'n',
+        status: 'busy'}, {pid: 2}]));
+    equal(list, [{sessionId: 's', name: 'n', cwd: '/p', kind: 'background', status: 'busy', startedAt: 5}], 'parsed, junk left out');
+    equal(parseRunning('Usage: …'), [], 'not JSON');
 }

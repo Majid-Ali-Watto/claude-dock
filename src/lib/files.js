@@ -58,6 +58,19 @@ export function writeText(path, text) {
     });
 }
 
+/** Resolves to the text of the file at `path`, or null if it can't be read. */
+export function readText(path) {
+    return new Promise(resolve => {
+        Gio.File.new_for_path(path).load_contents_async(null, (file, res) => {
+            try {
+                resolve(new TextDecoder().decode(file.load_contents_finish(res)[1]));
+            } catch {
+                resolve(null);
+            }
+        });
+    });
+}
+
 /** Resolves to the names of the entries in the folder `path`; none if it doesn't exist. */
 export function listFolder(path) {
     return new Promise(resolve => {

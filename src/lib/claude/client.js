@@ -89,20 +89,20 @@ export class ClaudeClient {
      * Callbacks are optional. `persist: false` doesn't save the session.
      * `quick` runs without tools, MCP servers or skills (much smaller
      * requests); `allowCommands` keeps slash commands working in that mode.
-     * Empty `model` or `effort` leaves the choice to Claude Code's settings.
+     * Empty `model` or `effort` leaves the choice to Claude Code's settings; `fallbackModel` answers when `model` is overloaded.
      * Resolves to {stopReason, denied, usage}, where `denied` lists the tools
      * the permission mode blocked and `usage` is described at usageFromResult. Rejects on launch, CLI or API errors.
      * Cancelling `cancellable` interrupts the CLI (Ctrl+C, so it saves the session and
      * the conversation can be resumed), waits until it has exited, and rejects with
      * Gio.IOErrorEnum.CANCELLED.
      */
-    async ask({model, effort, permissionMode, workingDirectory, resume, fork = false, resumeAt = null,
+    async ask({model, fallbackModel = '', effort, permissionMode, workingDirectory, resume, fork = false, resumeAt = null,
         content, addDirs = [], quick = false, allowCommands = true, persist = true,
         onInit = noop, onText = noop, onToolUse = noop, onToolResult = noop, onStatus = noop,
         onCompact = noop, onRateLimit = noop, onPermission = null, cancellable = null}) {
         // Without tools (quick mode) there is nothing to approve.
         const askUser = onPermission !== null && !quick;
-        const argv = [...await this.command(), ...requestArguments({model, effort, permissionMode, resume, fork,
+        const argv = [...await this.command(), ...requestArguments({model, fallbackModel, effort, permissionMode, resume, fork,
             resumeAt, addDirs, quick, allowCommands, persist, askUser})];
 
         const launcher = new Gio.SubprocessLauncher({
@@ -183,7 +183,7 @@ export class ClaudeClient {
  * The CLI's arguments for one request, after the command that starts it (options as in ClaudeClient.ask;
  * `askUser`: approvals are answered on stdin). Throws on a `resumeAt` that is not an id from Claude Code.
  */
-export function requestArguments({model = '', effort = '', permissionMode, resume = null, fork = false, resumeAt = null,
+export function requestArguments({model = '', fallbackModel = '', effort = '', permissionMode, resume = null, fork = false, resumeAt = null,
     addDirs = [], quick = false, allowCommands = true, persist = true, askUser = false}) {
     const args = [
         '-p',
@@ -198,6 +198,9 @@ export function requestArguments({model = '', effort = '', permissionMode, resum
     args.push(...askUser ? ['--permission-prompt-tool', 'stdio'] : ['--permission-prompts', 'none']);
     if (model)
         args.push('--model', model);
+    // Only retry behaviour: the prompt and tools stay the same, so the cache does too.
+    if (fallbackModel && fallbackModel !== model)
+        args.push('--fallback-model', fallbackModel);
     if (effort)
         args.push('--effort', effort);
     if (resume)

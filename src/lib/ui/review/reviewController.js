@@ -4,7 +4,7 @@
 // git.js and review.js; this keeps the state the bar shows. Review chats are throwaway: one idle for a
 // week goes, and a deleted one takes its Claude Code session and its copy of the repository with it.
 
-import {branchChoices, isRepository, listBranches, repoStatus, reviewPrompt, sourceChoices} from '../../git.js';
+import {branchChoices, isRepository, listBranches, repoStatus, reviewFindings, reviewPrompt, sourceChoices} from '../../git.js';
 import {removeSession} from '../../claude/sessions.js';
 import {fetchNeeded, findPr, isReviewCopy, prepareBranches, prepareLink, projectReviewer, projectSettings, removeCopy, removeUnusedCopies}
     from '../../review.js';
@@ -14,6 +14,8 @@ import {copyText} from '../clipboard.js';
 
 // A review chat with no activity for this long is deleted (unless pinned, running or in view).
 const REVIEW_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
+// More findings than this get no button of their own (the card would be a wall of buttons).
+const MAX_FIX_BUTTONS = 8;
 
 export class ReviewController {
     /** `panel` is the ChatPanel the bar and the branch list are shown in. */
@@ -364,5 +366,23 @@ export class ReviewController {
         chat.view.addActions(pr === null
             ? 'The review is above. What next? Nothing has been posted or changed.'
             : 'The review is above (and posted on the pull request). What next?', actions);
+        if (pr === null)
+            this._offerFixes(chat, head);
+    }
+
+    // One button per finding of a review without a pull request, to fix them one at a time.
+    // Parsed from the reply rather than asked for as JSON: --json-schema adds a tool, so the follow-ups
+    // (which don't carry it) would change the tool list and re-cache the whole review.
+    _offerFixes(chat, head) {
+        const findings = reviewFindings(chat.lastReply).slice(0, MAX_FIX_BUTTONS);
+        if (findings.length < 2)
+            return; // one finding: "Fix these issues" is that button
+        chat.view.addActions('Or fix one at a time:', findings.map(({number, text}) => ({
+            label: `Fix ${number}`,
+            tooltip: `Asks Claude to fix only this one, in this chat:\n${number}. ${text}`,
+            run: () => this._panel.send(chat, `Fix only problem ${number} from your review ("${text.slice(0, 200)}"). ` +
+                `Work in the checked-out branch (${head}), make the smallest change that fixes it, and run the ` +
+                'project\'s tests if it has any. Do not commit or push: tell me what you changed.', []),
+        })));
     }
 }

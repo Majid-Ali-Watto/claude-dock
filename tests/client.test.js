@@ -1,5 +1,8 @@
+import GLib from 'gi://GLib';
+
 import {ReplyParser, requestArguments} from '../src/lib/claude/client.js';
-import {equal} from './assert.js';
+import {windowsFromRateLimit} from '../src/lib/claude/planUsage.js';
+import {equal, ok} from './assert.js';
 
 const SESSION = '0f0e0d0c-0b0a-4909-8807-060504030201';
 const ENTRY = '11111111-2222-4333-8444-555555555555';
@@ -98,4 +101,56 @@ export async function answersAPermissionRequest() {
     equal(sent[0].response.request_id, 'r1', 'request id');
     equal(sent[0].response.response.behavior, 'allow', 'allowed');
     equal(sent[0].response.response.updatedInput, {command: 'ls'}, 'input passed back');
+}
+
+// The CLI's real output, recorded from `claude -p` (stream-json, quick mode; private fields removed). A CLI
+// update that renames what the popup reads fails here, not in the popup. Re-record when the CLI changes.
+function recorded(name) {
+    const path = GLib.build_filenamev([GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0]), 'fixtures', name]);
+    const [, bytes] = GLib.file_get_contents(path);
+    return new TextDecoder().decode(bytes).split('\n').filter(Boolean).map(line => JSON.parse(line));
+}
+
+export function readsARecordedReply() {
+    const {p, seen} = parser();
+    for (const msg of recorded('quick-reply.jsonl'))
+        p.handle(msg);
+    const init = seen.find(([k]) => k === 'init')[1];
+    ok(/^[0-9a-f-]{36}$/.test(init.sessionId), 'session id from init');
+    ok(init.model.startsWith('claude-'), 'model from init');
+    equal(seen.filter(([k]) => k === 'text').map(([, t]) => t).join(''), 'pong', 'streamed once, not repeated');
+    const [, limits] = seen.find(([k]) => k === 'limit');
+    equal(windowsFromRateLimit(limits).map(w => w.id), ['session', 'week'], 'usage windows');
+    const {stopReason, usage} = p.outcome();
+    equal(stopReason, 'end_turn', 'stop reason');
+    equal(usage.inputTokens, 2 + 649 + 4256, 'input with cache');
+    equal([usage.cachedTokens, usage.outputTokens, usage.contextWindow], [649, 4, 1000000], 'cache, output, window');
+}
+
+export function readsACompaction() {
+    const {p, seen} = parser();
+    p.handle({type: 'system', subtype: 'status', status: 'compacting'});
+    p.handle({type: 'system', subtype: 'compact_boundary', compact_metadata: {trigger: 'manual', pre_tokens: 90000, post_tokens: 8000}});
+    p.handle({type: 'system', subtype: 'status', status: null});
+    equal(seen, [['status', 'Compacting the conversation'], ['compact', {trigger: 'manual', preTokens: 90000, postTokens: 8000}],
+        ['status', null]], 'status and boundary');
+}
+
+export async function remembersAnAllowRule() {
+    const sent = [];
+    const {p} = parser(object => sent.push(object));
+    p._on.onPermission = () => ({allow: true, always: true});
+    p.handle({type: 'control_request', request_id: 'r2', request: {subtype: 'can_use_tool', tool_name: 'Bash',
+        input: {command: 'npm test'}, permission_suggestions: [{type: 'addRules', behavior: 'allow',
+            rules: [{toolName: 'Bash', ruleContent: 'npm test:*'}], destination: 'localSettings'}]}});
+    await new Promise(resolve => setTimeout(resolve, 0));
+    equal(sent[0].response.response.updatedPermissions?.[0]?.rules, [{toolName: 'Bash', ruleContent: 'npm test:*'}],
+        'Claude Code saves the rule');
+}
+
+export function argumentsForAFallbackModel() {
+    const args = requestArguments({permissionMode: 'manual', model: 'opus', fallbackModel: 'sonnet'});
+    equal(args[args.indexOf('--fallback-model') + 1], 'sonnet', 'fallback');
+    equal(requestArguments({permissionMode: 'manual', model: 'opus', fallbackModel: 'opus'}).includes('--fallback-model'),
+        false, 'not the same model');
 }

@@ -1,4 +1,4 @@
-import {describeSetup, needsAttention, signedIn} from '../src/lib/claude/setup.js';
+import {describeSetup, needsAttention, signedIn, versionStatus} from '../src/lib/claude/setup.js';
 import {equal, ok} from './assert.js';
 
 export function readsSignInFromAuthStatus() {
@@ -28,4 +28,13 @@ export function reportsSignedOutAndOptionalTools() {
 export function saysWhenAllIsWell() {
     const text = describeSetup({argv: ['/x/claude'], version: '2.1', signedIn: true, missing: []});
     ok(text.includes('Everything is set up'), text);
+}
+
+export function checksTheCliVersion() {
+    equal(['2.0.99 (Claude Code)', '2.1.0', '2.1.999', '2.2.0', '3.0.1', 'weird'].map(versionStatus),
+        ['old', 'ok', 'ok', 'newer', 'newer', 'ok'], 'patches are not worth a word');
+    const old = {argv: ['/x/claude'], version: '1.0.5', signedIn: true, missing: []};
+    ok(needsAttention(old), 'too old needs attention');
+    ok(describeSetup(old).includes('claude update'), 'says how to update');
+    ok(!describeSetup(old).includes('Everything is set up'), 'not all well');
 }

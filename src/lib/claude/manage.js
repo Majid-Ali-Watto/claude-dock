@@ -1,12 +1,15 @@
-// MCP servers, plugins and skills: what the Claude Code extension for VS Code
+// MCP servers, plugins, skills and subagents: what the Claude Code extension for VS Code
 // lets you manage, done here through the CLI's own commands (`claude mcp …`,
-// `claude plugin …`) and its skill folders, so changes apply to Claude Code
-// everywhere, not only to this popup. Everything is an async subprocess.
+// `claude plugin …`) and its skill and agent folders, so changes apply to Claude Code
+// everywhere, not only to this popup. Hooks and running sessions are only read.
+// Everything is an async subprocess or async file read.
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 
+import {readText} from '../files.js';
 import {runCommand} from '../git.js';
 import {parseCommand} from './locate.js';
+import {configDir} from './sessions.js';
 
 const LIST_TIMEOUT_MS = 90 * 1000; // `mcp list` and `plugin list --available` do network work
 const CHANGE_TIMEOUT_MS = 5 * 60 * 1000; // installing a plugin downloads it
@@ -131,17 +134,32 @@ export function parseFrontmatter(text) {
     return {name: field('name'), description: field('description')};
 }
 
+// A folded block needs no escaping, so ": ", "#" or quotes in the description stay valid YAML.
+const frontmatter = (name, description) =>
+    `---\nname: ${name}\ndescription: >-\n  ${description.replace(/\s*\n\s*/g, ' ').trim()}\n---\n\n`;
+
 /** The text of a new skill's SKILL.md. */
 export function skillTemplate(name, description) {
-    // A folded block needs no escaping, so ": ", "#" or quotes in the description stay valid YAML.
-    return `---\nname: ${name}\ndescription: >-\n  ${description.replace(/\s*\n\s*/g, ' ').trim()}\n---\n\n` +
-        'Describe here what Claude should do when this skill applies.\n';
+    return `${frontmatter(name, description)}Describe here what Claude should do when this skill applies.\n`;
+}
+
+/** The text of a new subagent's file. */
+export function agentTemplate(name, description) {
+    return `${frontmatter(name, description)}Describe here the agent's job: what it looks at, how it works and ` +
+        'what it reports back. Claude gives it a task and sees only its final answer.\n';
+}
+
+// `kind` is 'skills' or 'agents': under Claude Code's folder for every project, or the folder's .claude.
+function claudeDir(kind, scope, cwd) {
+    return GLib.build_filenamev([scope === 'user' ? configDir() : GLib.build_filenamev([cwd, '.claude']), kind]);
 }
 
 export function skillsDir(scope, cwd) {
-    return scope === 'user'
-        ? GLib.build_filenamev([GLib.get_home_dir(), '.claude', 'skills'])
-        : GLib.build_filenamev([cwd, '.claude', 'skills']);
+    return claudeDir('skills', scope, cwd);
+}
+
+export function agentsDir(scope, cwd) {
+    return claudeDir('agents', scope, cwd);
 }
 
 function readStart(path) {
@@ -199,15 +217,41 @@ export async function listSkillsIn(dir) {
     return skills.filter(Boolean).sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/** The subagents in `dir` (one .md file each): [{name, description, path}]. */
+export async function listAgentsIn(dir) {
+    const files = (await folderNames(dir)).filter(file => file.endsWith('.md'));
+    const agents = await Promise.all(files.map(async file => {
+        const path = GLib.build_filenamev([dir, file]);
+        const text = await readStart(path);
+        if (text === null)
+            return null;
+        const {name, description} = parseFrontmatter(text);
+        return {name: name || file.slice(0, -3), description, path};
+    }));
+    return agents.filter(Boolean).sort((a, b) => a.name.localeCompare(b.name));
+}
+
 /** Creates `<scope's skills folder>/<name>/SKILL.md` and resolves to its path. Never overwrites a skill. */
-export async function createSkill({name, description, scope, cwd}) {
+export function createSkill({name, description, scope, cwd}) {
     if (!SKILL_NAME.test(name))
         throw new Error('A skill name has lowercase letters, digits and dashes.');
     const dir = GLib.build_filenamev([skillsDir(scope, cwd), name]);
-    const path = GLib.build_filenamev([dir, 'SKILL.md']);
-    const made = await runCommand(['mkdir', '-p', dir]);
+    return createFile(dir, 'SKILL.md', skillTemplate(name, description), `The skill ${name} already exists.`);
+}
+
+/** Creates `<scope's agents folder>/<name>.md` and resolves to its path. Never overwrites an agent. */
+export function createAgent({name, description, scope, cwd}) {
+    if (!SKILL_NAME.test(name))
+        throw new Error('An agent name has lowercase letters, digits and dashes.');
+    return createFile(agentsDir(scope, cwd), `${name}.md`, agentTemplate(name, description), `The agent ${name} already exists.`);
+}
+
+// Writes a new file `name` in `dir` (made if needed) and resolves to its path; rejects with `exists` if it is there.
+async function createFile(dir, name, text, exists) {
+    const path = GLib.build_filenamev([dir, name]);
+    const made = await runCommand(['mkdir', '-p', '--', dir]);
     if (!made.ok)
-        throw new Error(made.stderr || 'Could not create the skill folder');
+        throw new Error(made.stderr || `Could not create ${dir}`);
     await new Promise((resolve, reject) => {
         // make_backup false and no REPLACE_DESTINATION: `create_async` fails if the file exists.
         Gio.File.new_for_path(path).create_async(Gio.FileCreateFlags.NONE, GLib.PRIORITY_DEFAULT, null, (file, res) => {
@@ -215,10 +259,10 @@ export async function createSkill({name, description, scope, cwd}) {
             try {
                 stream = file.create_finish(res);
             } catch (e) {
-                reject(e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.EXISTS) ? new Error(`The skill ${name} already exists.`) : e);
+                reject(e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.EXISTS) ? new Error(exists) : e);
                 return;
             }
-            stream.write_bytes_async(new GLib.Bytes(new TextEncoder().encode(skillTemplate(name, description))),
+            stream.write_bytes_async(new GLib.Bytes(new TextEncoder().encode(text)),
                 GLib.PRIORITY_DEFAULT, null, (s, r) => {
                     try {
                         s.write_bytes_finish(r);
@@ -237,4 +281,72 @@ export async function createSkill({name, description, scope, cwd}) {
         });
     });
     return path;
+}
+
+// Hooks
+
+/**
+ * The hooks in one settings file's text: [{event, matcher, type, command, source}], where `command` is what
+ * runs (a command, a URL or a prompt, by type). An unreadable file has none.
+ */
+export function parseHooks(text, source) {
+    let hooks;
+    try {
+        hooks = JSON.parse(text)?.hooks;
+    } catch {
+        return [];
+    }
+    const found = [];
+    for (const [event, groups] of Object.entries(hooks && typeof hooks === 'object' ? hooks : {})) {
+        for (const group of Array.isArray(groups) ? groups : []) {
+            for (const hook of Array.isArray(group?.hooks) ? group.hooks : []) {
+                const type = hook?.type ?? 'command';
+                found.push({event, matcher: group.matcher ?? '', type,
+                    command: String(hook?.command ?? hook?.url ?? hook?.prompt ?? ''), source});
+            }
+        }
+    }
+    return found;
+}
+
+/** The settings files whose hooks apply in `cwd`: [{source, path}], from Claude Code's own to the folder's. */
+export function hookFiles(cwd) {
+    return [
+        {source: 'Your settings', path: GLib.build_filenamev([configDir(), 'settings.json'])},
+        {source: 'This folder', path: GLib.build_filenamev([cwd, '.claude', 'settings.json'])},
+        {source: 'This folder, only you', path: GLib.build_filenamev([cwd, '.claude', 'settings.local.json'])},
+    ];
+}
+
+/** The hooks of hookFiles(cwd); plugins' and managed hooks are not in these files. */
+export async function listHooks(cwd) {
+    const lists = await Promise.all(hookFiles(cwd).map(async ({source, path}) => {
+        const text = await readText(path);
+        return text === null ? [] : parseHooks(text, source).map(hook => ({...hook, path}));
+    }));
+    return lists.flat();
+}
+
+// Running sessions
+
+/** Claude Code sessions running now, in the terminal or in the background: `claude agents --json`. */
+export async function listRunning(argv) {
+    const result = await runClaude(argv, ['agents', '--json'], {timeoutMs: LIST_TIMEOUT_MS});
+    if (!result.ok)
+        throw new Error(outcome(result, 'Could not list the running sessions'));
+    return parseRunning(result.stdout);
+}
+
+/** `claude agents --json` as [{sessionId, name, cwd, kind, status, startedAt}]; anything else is left out. */
+export function parseRunning(text) {
+    let list;
+    try {
+        list = JSON.parse(text);
+    } catch {
+        return [];
+    }
+    return (Array.isArray(list) ? list : []).filter(s => typeof s?.cwd === 'string').map(s => ({
+        sessionId: s.sessionId ?? null, name: s.name ?? '', cwd: s.cwd, kind: s.kind ?? '', status: s.status ?? '',
+        startedAt: Number(s.startedAt) || null,
+    }));
 }

@@ -1,7 +1,8 @@
-// MCP servers, plugins and skills, in place of the conversation (/mcp, /plugin,
-// /skills or the header's puzzle button): what the Claude Code extension for VS
-// Code lets you manage, so nobody has to leave the popup. The work is done by
-// Claude Code's own commands (lib/claude/manage.js); this file is the screens.
+// MCP servers, plugins, skills and agents, in place of the conversation (/mcp, /plugin,
+// /skills, /agents or the header's puzzle button): what the Claude Code extension for VS
+// Code lets you manage, so nobody has to leave the popup; also, read only, its memory
+// files, hooks and running sessions. The work is done by Claude Code's own commands
+// (lib/claude/manage.js); this file is the screens.
 //
 // Each screen says in plain words what the thing is, keeps the "add" form out of
 // the way until asked for, shows each item as a card with a status dot, and asks
@@ -10,17 +11,26 @@ import Clutter from 'gi://Clutter';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 
+import GLib from 'gi://GLib';
+
 import {
-    createSkill, listAvailablePlugins, listMcp, listPlugins, listSkillsIn, mcpAddArgs, outcome, runClaude,
-    searchPlugins, skillsDir,
+    agentsDir, createAgent, createSkill, listAgentsIn, listAvailablePlugins, listHooks, listMcp, listPlugins, listRunning,
+    listSkillsIn, mcpAddArgs, outcome, runClaude, searchPlugins, skillsDir,
 } from '../../claude/manage.js';
+import {configDir} from '../../claude/sessions.js';
+import {memoryFiles} from '../../commands/catalog.js';
+import {formatAgo} from '../format.js';
 import {setTooltip} from '../widgets/tooltip.js';
-import {chipButton, wrappedLabel} from '../widgets/widgets.js';
+import {ChipRow, chipButton, wrappedLabel} from '../widgets/widgets.js';
 
 const TABS = [
-    ['mcp', 'MCP servers', 'MCP servers: the outside tools and data Claude Code can use (add, check, remove).'],
+    ['mcp', 'MCP', 'MCP servers: the outside tools and data Claude Code can use (add, check, remove).'],
     ['plugins', 'Plugins', 'Plugins: bundles of commands, agents and skills from marketplaces (find, install, turn on or off).'],
     ['skills', 'Skills', 'Skills: instructions Claude Code loads when a task needs them (see and create your own).'],
+    ['agents', 'Agents', 'Subagents: helpers with their own instructions that Claude can hand a task to (see and create your own).'],
+    ['memory', 'Memory', 'Memory: the CLAUDE.md files Claude Code reads in this folder (open them to read or edit).'],
+    ['hooks', 'Hooks', 'Hooks: commands Claude Code runs by itself at certain moments in this folder (see what runs).'],
+    ['running', 'Running', 'Running: Claude Code sessions working now in terminals or in the background.'],
 ];
 const INTRO = {
     mcp: 'MCP servers give Claude extra tools and data, such as your docs, GitHub or a browser. ' +
@@ -28,6 +38,14 @@ const INTRO = {
     plugins: 'Plugins add skills, commands and tools made by others. Search by name or topic, and install with one click.',
     skills: 'Skills teach Claude how you like things done. Claude uses one by itself when it fits, ' +
         'or you can run it by typing / and its name.',
+    agents: 'Subagents are helpers Claude can give part of a task to, such as a reviewer or a test runner. Each works ' +
+        'in a context of its own and reports back, so your conversation stays short.',
+    memory: 'Claude Code reads these CLAUDE.md files at the start of every conversation in this folder: your own ' +
+        'for every project, then each folder\'s from the top down. Keep them short; every line costs tokens.',
+    hooks: 'Hooks run commands by themselves when Claude starts, uses a tool or finishes. These are the ones in your ' +
+        'settings and this folder\'s (plugins can add more). Read them before working in a folder you don\'t know.',
+    running: 'Claude Code sessions running now on this computer, in a terminal or in the background. ' +
+        'This list only shows them: talk to one where it runs, or in the agent view.',
 };
 // Servers worth trying first. They only fill in the form; nothing is added until you press Add.
 const MCP_SUGGESTIONS = [
@@ -69,14 +87,16 @@ export class ManageView {
         this._token = 0; // changes with each screen, so a slow answer for an old one is dropped
 
         this.actor = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style_class: 'qa-manage', x_expand: true, y_expand: true});
-        const tabs = new St.BoxLayout({style_class: 'qa-manage-tabs'});
+        // Scrolls sideways if the tabs don't fit.
+        const tabs = new ChipRow();
+        tabs.actor.add_style_class_name('qa-manage-tabs');
         this._tabButtons = new Map();
         for (const [id, label, tooltip] of TABS) {
             const button = chipButton(label, () => this.show(id), tooltip);
             button.label = label;
             this._tabButtons.set(id, button);
-            tabs.add_child(button);
         }
+        tabs.set([...this._tabButtons.values()]);
         this._intro = wrappedLabel('', 'qa-manage-intro');
         this._top = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style_class: 'qa-manage-top', x_expand: true});
         this._form = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style_class: 'qa-card qa-form', x_expand: true});
@@ -87,11 +107,11 @@ export class ManageView {
             x_expand: true, y_expand: true,
         });
         scroll.set_child(this._list);
-        for (const child of [tabs, this._intro, this._top, this._form, this._status, scroll])
+        for (const child of [tabs.actor, this._intro, this._top, this._form, this._status, scroll])
             this.actor.add_child(child);
     }
 
-    /** Shows `tab` ('mcp', 'plugins' or 'skills') and loads it. */
+    /** Shows `tab` (an id from TABS) and loads it. */
     show(tab = this._tab) {
         this._tab = tab;
         const token = ++this._token;
@@ -107,7 +127,11 @@ export class ManageView {
         this._form.hide();
         this._list.destroy_all_children();
         this._setStatus('');
-        ({mcp: () => this._showMcp(token), plugins: () => this._showPlugins(token), skills: () => this._showSkills(token)})[tab]();
+        ({
+            mcp: () => this._showMcp(token), plugins: () => this._showPlugins(token), skills: () => this._showSkills(token),
+            agents: () => this._showAgents(token), memory: () => this._showMemory(token), hooks: () => this._showHooks(token),
+            running: () => this._showRunning(token),
+        })[tab]();
     }
 
     // Building blocks
@@ -451,34 +475,43 @@ export class ManageView {
 
     // Skills
 
-    _showSkills(token) {
-        this._addToggle('+ New skill', () => {
-            const name = this._field('Name', 'for example: commit-helper', 'Lowercase letters, digits and dashes. You run it with /name.');
-            const description = this._field('When should Claude use it?', 'for example: when I ask for a commit message',
-                'Claude reads this to decide when the skill applies, so be specific.', () => create());
-            const create = async () => {
-                const skillName = name.get_text().trim();
-                if (!skillName) {
-                    this._setStatus('Give the skill a name.', 'error');
+    // The "+ New …" form of skills and agents: a name, when Claude should use it, and where it is saved.
+    // `create({name, description, scope, cwd})` writes the file and resolves to its path, which then opens.
+    _newFileForm({kind, nameHint, nameTooltip, whenHint, folder, create}) {
+        this._addToggle(`+ New ${kind}`, () => {
+            const name = this._field('Name', nameHint, nameTooltip);
+            const description = this._field('When should Claude use it?', whenHint,
+                `Claude reads this to decide when the ${kind} applies, so be specific.`, () => submit());
+            const submit = async () => {
+                const fileName = name.get_text().trim();
+                if (!fileName) {
+                    this._setStatus(`Give the ${kind} a name.`, 'error');
                     return;
                 }
                 try {
-                    const path = await createSkill({
-                        name: skillName, description: description.get_text().trim() || 'Describe when to use this skill.',
+                    const path = await create({
+                        name: fileName, description: description.get_text().trim() || `Describe when to use this ${kind}.`,
                         scope: this._scope, cwd: this._getCwd(),
                     });
                     this._openFile(path);
                     this.show();
-                    this._setStatus(`Created ${skillName}. Its SKILL.md just opened: write what Claude should do, then save.`);
+                    this._setStatus(`Created ${fileName}. Its file just opened: write what Claude should do, then save.`);
                 } catch (e) {
                     this._setStatus(e.message, 'error');
                 }
             };
             this._form.add_child(new St.Label({text: 'Available to', style_class: 'qa-field-label'}));
-            this._chipRow(this._scopeChips('Saved in ~/.claude/skills: every project can use it.',
-                'Saved in this folder\'s .claude/skills, which its team can share.'));
-            this._chipRow(this._button('Create skill', create, 'Creates the skill\'s folder and opens its SKILL.md for you to write.', 'qa-primary'));
+            this._chipRow(this._scopeChips(`Saved in ${GLib.build_filenamev([configDir(), folder])}: every project can use it.`,
+                `Saved in this folder's .claude/${folder}, which its team can share.`));
+            this._chipRow(this._button(`Create ${kind}`, submit, `Creates the ${kind} and opens its file for you to write.`,
+                'qa-primary'));
         });
+    }
+
+    _showSkills(token) {
+        this._newFileForm({kind: 'skill', nameHint: 'for example: commit-helper',
+            nameTooltip: 'Lowercase letters, digits and dashes. You run it with /name.',
+            whenHint: 'for example: when I ask for a commit message', folder: 'skills', create: createSkill});
         this._load(token, 'Loading your skills…', async () => {
             const cwd = this._getCwd();
             return {
@@ -504,6 +537,95 @@ export class ManageView {
             }
             if (personal.length + project.length + fromPlugins.length === 0)
                 this._empty('No skills yet. Press “+ New skill” to write one, or install a plugin that has some.');
+        });
+    }
+
+    // Agents
+
+    _showAgents(token) {
+        this._newFileForm({kind: 'agent', nameHint: 'for example: test-runner',
+            nameTooltip: 'Lowercase letters, digits and dashes. Ask for it by name ("use the test-runner agent").',
+            whenHint: 'for example: after code changes, to run the tests and report failures', folder: 'agents',
+            create: createAgent});
+        this._load(token, 'Loading your agents…', async () => {
+            const cwd = this._getCwd();
+            return {personal: await listAgentsIn(agentsDir('user', cwd)), project: await listAgentsIn(agentsDir('project', cwd))};
+        }, ({personal, project}) => {
+            const edit = agent => [{label: 'Edit', tooltip: 'Opens this agent\'s file to read or change it.',
+                run: () => this._openFile(agent.path)}];
+            for (const [heading, agents] of [['Yours, for all projects', personal], ['In this folder', project]]) {
+                if (agents.length === 0)
+                    continue;
+                this._heading(heading);
+                agents.forEach(a => this._card({title: a.name, subtitle: a.description, actions: edit(a)}));
+            }
+            if (personal.length + project.length === 0)
+                this._empty('No agents of your own yet. Press “+ New agent” to write one; plugins can add some too.');
+        });
+    }
+
+    // Memory
+
+    _showMemory(token) {
+        const cwd = this._getCwd();
+        const userFile = GLib.build_filenamev([configDir(), 'CLAUDE.md']);
+        this._load(token, 'Looking for CLAUDE.md files…', () => memoryFiles(cwd), files => {
+            if (files.length === 0) {
+                this._empty('No CLAUDE.md here yet. Type /init in a chat in this folder and Claude writes one from the code.');
+                return;
+            }
+            for (const path of files) {
+                const dir = GLib.path_get_dirname(path).replace(/\/\.claude$/, '');
+                const title = path === userFile ? 'Yours, for all projects'
+                    : dir === cwd ? `This folder${path.endsWith('.local.md') ? ', only you' : ''}` : `Folder above: ${dir}`;
+                this._card({title, subtitle: path, actions: [{label: 'Open', tooltip: 'Opens the file to read or edit it.',
+                    run: () => this._openFile(path)}]});
+            }
+        });
+    }
+
+    // Hooks
+
+    _showHooks(token) {
+        this._load(token, 'Reading your settings…', () => listHooks(this._getCwd()), hooks => {
+            if (hooks.length === 0) {
+                this._empty('No hooks in your settings or this folder\'s. Type /hooks to add one (it opens a terminal).');
+                return;
+            }
+            this._heading(`${hooks.length} hook${hooks.length === 1 ? '' : 's'} · to change them, type /hooks`);
+            for (const hook of hooks) {
+                // The whole command is in the tooltip: nobody should judge a command they can only see part of.
+                this._card({dot: 'warn', title: `${hook.event}${hook.matcher ? ` · ${hook.matcher}` : ''}`,
+                    subtitle: `${hook.source}: ${hook.command}`,
+                    tooltip: `${hook.event}${hook.matcher ? ` (when: ${hook.matcher})` : ''}\n${hook.type}: ${hook.command}\n` +
+                        `In ${hook.path}`,
+                    actions: [{label: 'Open', tooltip: 'Opens the settings file it is in.', run: () => this._openFile(hook.path)}]});
+            }
+        });
+    }
+
+    // Running sessions
+
+    _showRunning(token) {
+        const row = new St.BoxLayout({style_class: 'qa-manage-row', x_expand: true});
+        row.add_child(this._button('Open the agent view', () => this._openTerminal(['agents'])
+            .catch(e => this._setStatus(e.message, 'error')),
+        'Opens Claude Code\'s agent view in a terminal: talk to background sessions, start or stop them.'));
+        row.add_child(this._button('Refresh', () => this.show('running'), 'Lists them again.'));
+        this._top.add_child(row);
+        this._load(token, 'Looking for running sessions…', async () => listRunning(await this._getArgv()), sessions => {
+            if (sessions.length === 0) {
+                this._empty('No Claude Code session is running in a terminal or in the background right now.');
+                return;
+            }
+            for (const s of sessions) {
+                const busy = s.status === 'busy';
+                const title = s.name || GLib.path_get_basename(s.cwd);
+                const subtitle = `${busy ? 'Working' : s.status || 'Waiting'} · ${s.kind || 'session'}` +
+                    `${s.startedAt ? ` · started ${formatAgo(s.startedAt)}` : ''} · ${s.cwd}`;
+                this._card({dot: busy ? 'ok' : 'off', title, subtitle,
+                    tooltip: `${title}\n${subtitle}${s.sessionId ? `\nSession ${s.sessionId}` : ''}`});
+            }
         });
     }
 

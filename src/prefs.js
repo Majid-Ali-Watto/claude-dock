@@ -5,7 +5,7 @@ import Gtk from 'gi://Gtk';
 
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
-import {EFFORTS, MODELS, PERMISSION_MODES} from './lib/choices.js';
+import {EFFORTS, FALLBACK_MODELS, MODELS, PERMISSION_MODES} from './lib/choices.js';
 
 export default class ClaudeDockPreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
@@ -36,6 +36,10 @@ export default class ClaudeDockPreferences extends ExtensionPreferences {
         modelGroup.add(comboRow(settings, 'model', 'Model', MODELS, '',
             'The default for new chats. "Latest" picks the newest of that family; Fable is the most ' +
             'capable, Haiku the fastest. The model chip in the popup (or /model) changes it for one chat.'));
+        modelGroup.add(comboRow(settings, 'fallback-model', 'Fallback model', FALLBACK_MODELS,
+            'Used when the chosen model is overloaded',
+            'When the model of a chat is busy or unavailable, Claude Code answers with this one instead of making ' +
+            'you wait. Ignored when it is the same as the chat\'s model.'));
         modelGroup.add(comboRow(settings, 'effort', 'Effort', EFFORTS,
             'Higher is more thorough, but slower and uses more of your limits',
             'The default for new chats: how much Claude thinks before answering. The effort chip in the popup ' +

@@ -1,4 +1,4 @@
-import {branchChoices, parseBranches, parseStatus, reviewPrompt, sourceChoices} from '../src/lib/git.js';
+import {branchChoices, parseBranches, parseStatus, reviewFindings, reviewPrompt, sourceChoices} from '../src/lib/git.js';
 import {equal, ok} from './assert.js';
 
 const TAB = '\t';
@@ -71,4 +71,13 @@ export function reviewPromptNamesTheRange() {
     const agent = reviewPrompt('MAR-10', 'release/15', 42, {kind: 'agent', name: 'pr-reviewer'});
     ok(agent.includes('subagent_type `pr-reviewer`') && agent.includes('pull request #42'), 'the repository agent');
     ok(!agent.includes('gh pr review <number>'), 'the agent does its own posting and verdict');
+}
+
+export function readsReviewFindings() {
+    const reply = 'Two problems:\n\n1. **`src/a.js:12`**: the loop never ends\n   because i is not increased.\n' +
+        '2) src/b.js:3: missing null check\n\nTo check:\n1. run the tests\n';
+    equal(reviewFindings(reply), [{number: 1, text: 'src/a.js:12: the loop never ends'},
+        {number: 2, text: 'src/b.js:3: missing null check'}], 'first list only, marks dropped');
+    equal(reviewFindings('Nothing to fix.'), [], 'none');
+    equal(reviewFindings('3. starts at three'), [], 'a list starts at 1');
 }

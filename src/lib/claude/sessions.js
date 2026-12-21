@@ -24,7 +24,8 @@ export function projectDirName(cwd) {
     return cwd.replace(/[^a-zA-Z0-9]/g, '-');
 }
 
-function configDir() {
+/** Claude Code's own folder: $CLAUDE_CONFIG_DIR, else ~/.claude. */
+export function configDir() {
     return GLib.getenv('CLAUDE_CONFIG_DIR') || GLib.build_filenamev([GLib.get_home_dir(), '.claude']);
 }
 
@@ -237,6 +238,18 @@ export async function listSessions(cwds, {limit = 30, skip = new Set()} = {}) {
             titles.delete(key);
     }
     return named.filter(s => s.title);
+}
+
+/**
+ * The ids of `sessions` ({id, cwd}, as listed above) whose transcript contains `text`, case ignored.
+ * grep reads the files outside the Shell, so a long transcript costs it nothing.
+ */
+export async function searchSessions(sessions, text) {
+    if (!text || sessions.length === 0)
+        return new Set();
+    const files = new Map(sessions.map(s => [sessionFile(s.cwd, s.id), s.id]));
+    const {stdout} = await runCommand(['grep', '-l', '-i', '-F', '-e', text, '--', ...files.keys()]);
+    return new Set(stdout.split('\n').filter(path => files.has(path)).map(path => files.get(path)));
 }
 
 // Reads the last MAX_TRANSCRIPT_BYTES of a session file (a long session can be hundreds of MB, which must

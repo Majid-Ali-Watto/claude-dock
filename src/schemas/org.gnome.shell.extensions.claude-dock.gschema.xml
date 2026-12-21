@@ -16,6 +16,11 @@
       <summary>Default Claude model ID for new chats</summary>
       <description>Empty uses Claude Code's own default (the same as the terminal and VS Code).</description>
     </key>
+    <key name="fallback-model" type="s">
+      <default>''</default>
+      <summary>Model to switch to when the chosen one is overloaded</summary>
+      <description>Empty keeps waiting for the chosen model. Only used when it differs from the chat's model.</description>
+    </key>
     <key name="effort" type="s">
       <choices>
         <choice value=""/>

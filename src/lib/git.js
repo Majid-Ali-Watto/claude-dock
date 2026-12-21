@@ -195,6 +195,27 @@ export async function switchBranch(cwd, choice) {
 }
 
 /**
+ * The findings of a review without a pull request (see reviewPrompt's `noPr`): its numbered list as
+ * [{number, text}], where `text` is the item's first line without Markdown marks. Lines indented under an item
+ * belong to it; anything else ends the list, so a numbered list elsewhere in the reply (steps, say) is
+ * only taken if it is the first one.
+ */
+export function reviewFindings(reply) {
+    const findings = [];
+    let inList = false;
+    for (const line of (reply ?? '').split('\n')) {
+        const item = /^(\d+)[.)]\s+(.+)/.exec(line);
+        if (item && Number(item[1]) === findings.length + 1) {
+            findings.push({number: findings.length + 1, text: item[2].replace(/\*\*|__|`/g, '').trim()});
+            inList = true;
+        } else if (inList && line.trim() !== '' && !/^\s/.test(line)) {
+            break;
+        }
+    }
+    return findings;
+}
+
+/**
  * The message that starts a review. Claude reviews the pull request on GitHub: it posts
  * comments where something needs changing, and approves otherwise. On a re-review it first
  * checks the earlier comments. `pr` is the pull request's number, when there is one. With `noPr`

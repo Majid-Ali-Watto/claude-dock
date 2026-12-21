@@ -7,17 +7,25 @@ import GLib from 'gi://GLib';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 
+import {formatTokens} from '../format.js';
 import {setTooltip} from '../widgets/tooltip.js';
 import {iconButton} from '../widgets/widgets.js';
 
 // How visible a row's buttons are until the pointer is over it.
 const RESTING_OPACITY = 100;
+// How long typing must pause before the sessions' transcripts are searched.
+const SEARCH_DELAY_MS = 300;
 
 export class ChatList {
-    constructor({onSelect, onSelectSession, onDelete, onRename, onOpenInVSCode, onShare, onFork, onPin, vscodeIcon}) {
+    /** `searchSessions(sessions, text)` resolves to the ids of the sessions whose transcript has `text`. */
+    constructor({onSelect, onSelectSession, onDelete, onRename, onOpenInVSCode, onShare, onFork, onPin, vscodeIcon,
+        searchSessions}) {
         this._onSelect = onSelect;
         this._onSelectSession = onSelectSession;
+        this._searchSessions = searchSessions;
         this._sessions = [];
+        this._contentHits = new Set(); // sessions whose transcript has the search text
+        this._searchTimer = 0;
         this._onOpenInVSCode = onOpenInVSCode;
         this._vscodeIcon = vscodeIcon;
         this._onDelete = onDelete;
@@ -49,9 +57,13 @@ export class ChatList {
         this._search = new St.Entry({
             hint_text: 'Search chats…', style_class: 'qa-search', can_focus: true, x_expand: true,
         });
-        setTooltip(this._search, 'Search your chats by title or by anything said in them. ' +
-            'Enter opens the first match.');
-        this._search.clutter_text.connect('text-changed', () => this._render());
+        setTooltip(this._search, 'Search your chats, and the Claude Code conversations listed under them, by title ' +
+            'or by anything said in them. Enter opens the first match.');
+        this._search.clutter_text.connect('text-changed', () => {
+            this._contentHits = new Set();
+            this._render();
+            this._searchContents();
+        });
         this._search.clutter_text.connect('activate', () => {
             const [first] = this._matches();
             const [firstSession] = this._sessionMatches();
@@ -63,14 +75,46 @@ export class ChatList {
         this.actor = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, x_expand: true, y_expand: true});
         this.actor.add_child(this._search);
         this.actor.add_child(scroll);
+        this.actor.connect('destroy', () => {
+            if (this._searchTimer)
+                GLib.source_remove(this._searchTimer);
+            this._searchTimer = 0;
+        });
+    }
+
+    // Searches the listed sessions' transcripts too, once typing pauses (their text isn't loaded here).
+    _searchContents() {
+        if (this._searchTimer)
+            GLib.source_remove(this._searchTimer);
+        this._searchTimer = 0;
+        const query = this._query();
+        if (!query || this._sessions.length === 0)
+            return;
+        this._searchTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, SEARCH_DELAY_MS, () => {
+            this._searchTimer = 0;
+            this._searchSessions(this._sessions, query).then(hits => {
+                if (query !== this._query())
+                    return; // typed on meanwhile
+                this._contentHits = hits;
+                this._render();
+            }).catch(e => console.warn(`Claude Dock: ${e.message}`));
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _query() {
+        return this._search.get_text().trim().toLowerCase();
     }
 
     /** `sessions` are Claude Code's, as {id, cwd, title, updated}: see sessions.js. */
     update(chats, activeId, sessions = this._sessions) {
+        const newSessions = sessions !== this._sessions;
         this._chats = chats;
         this._activeId = activeId;
         this._sessions = sessions;
         this._render();
+        if (newSessions)
+            this._searchContents(); // they came after the search was typed
     }
 
     /** Clears the search and puts the cursor in it. */
@@ -91,8 +135,8 @@ export class ChatList {
     }
 
     _sessionMatches() {
-        const query = this._search.get_text().trim().toLowerCase();
-        return this._sessions.filter(s => !query || s.title.toLowerCase().includes(query));
+        const query = this._query();
+        return this._sessions.filter(s => !query || s.title.toLowerCase().includes(query) || this._contentHits.has(s.id));
     }
 
     _render() {
@@ -237,6 +281,12 @@ export class ChatList {
         });
         title.clutter_text.ellipsize = Pango.EllipsizeMode.END;
         content.add_child(title);
+        const {inputTokens = 0, cachedTokens = 0, outputTokens = 0} = chat.totals ?? {};
+        if (inputTokens + outputTokens > 0) {
+            content.add_child(new St.Label({
+                text: formatTokens(inputTokens + outputTokens), style_class: 'qa-list-time', y_align: Clutter.ActorAlign.CENTER,
+            }));
+        }
         content.add_child(new St.Label({
             text: chat.running ? 'running' : relativeTime(chat.updated),
             style_class: 'qa-list-time',
@@ -246,7 +296,9 @@ export class ChatList {
         open.connect('clicked', () => this._onSelect(chat));
         setTooltip(open, `${chatTitle(chat)}\n${chat.running ? 'Claude is still working on it. ' : ''}` +
             `Folder: ${chat.cwd}\nLast active ${GLib.DateTime.new_from_unix_local(Math.floor(chat.updated / 1000))
-                .format('%c')}. Click to open it and continue the conversation.`);
+                .format('%c')}. Click to open it and continue the conversation.` +
+            (inputTokens + outputTokens > 0 ? `\nTokens used here: ${formatTokens(inputTokens)} in ` +
+                `(${formatTokens(cachedTokens)} from cache), ${formatTokens(outputTokens)} out.` : ''));
         row.add_child(open);
 
         // Small, and dim until the pointer is over the row, so the title keeps the space.

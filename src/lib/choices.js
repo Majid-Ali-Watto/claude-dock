@@ -26,6 +26,9 @@ export const MODELS = [
     ['claude-haiku-4-5', 'Haiku 4.5'],
 ];
 
+// For the fallback model: the same models, where "none" replaces Claude Code's default.
+export const FALLBACK_MODELS = [['', 'None: wait for the chosen model'], ...MODELS.slice(1)];
+
 /** A readable name for a model value or ID; unknown IDs are shown as they are. */
 export function modelLabel(id) {
     return MODELS.find(([value]) => value && value === id)?.[1] ?? id;

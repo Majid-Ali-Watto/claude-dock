@@ -89,7 +89,8 @@ export function runLocalCommand(panel, name, argument) {
     case 'plugin':
     case 'plugins':
     case 'skills':
-        panel.showManage(name === 'mcp' ? 'mcp' : name === 'skills' ? 'skills' : 'plugins');
+    case 'agents':
+        panel.showManage(name.startsWith('plugin') ? 'plugins' : name);
         return;
     }
 

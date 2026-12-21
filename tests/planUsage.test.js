@@ -1,4 +1,4 @@
-import {PlanUsage, parseResetTime, parseUsageText, windowsFromRateLimit} from '../src/lib/claude/planUsage.js';
+import {PlanUsage, parseResetTime, parseUsageText, usageAlerts, windowsFromRateLimit} from '../src/lib/claude/planUsage.js';
 import {formatAgo, formatResetTime, formatTimeLeft} from '../src/lib/ui/format.js';
 import {equal} from './assert.js';
 
@@ -67,4 +67,13 @@ export function limitSurvivesUsageRefresh() {
     equal(kept.limited, true, '/usage at 99% keeps the limit');
     const [reset] = parseUsageText('Current week (all models): 4% used').map(w => usage._keepLimited(w));
     equal(reset.limited, false, 'a lower percentage means it reset');
+}
+
+export function alertsWhenAWindowFillsUp() {
+    const w = (id, percent, limited = false) => ({id, label: id, percent, limited, resetsAt: null, resetsText: null});
+    equal(usageAlerts([], [w('session', 95)]), [], 'first sight: the badge says it');
+    equal(usageAlerts([w('session', 85)], [w('session', 91)]).map(a => a.kind), ['high'], 'passes 90%');
+    equal(usageAlerts([w('session', 91)], [w('session', 93)]), [], 'once');
+    equal(usageAlerts([w('session', 93), w('week', 20)], [w('session', 100, true), w('week', 21)]).map(a => [a.window.id, a.kind]),
+        [['session', 'limited']], 'runs out');
 }
