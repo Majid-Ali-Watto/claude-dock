@@ -277,16 +277,17 @@ export class Chat {
                 authFailed = explainError(e.message).signedOut;
             }
         } finally {
-            this._cancellable = null;
             this._denyAll();
-            for (const resolve of this._idleWaiters.splice(0))
-                resolve();
             // The session file now holds this request: only later changes come from elsewhere.
+            // Still running while this is read, so a message typed meanwhile is queued, not sent ahead of the queue.
             if (this.sessionId) {
                 const changed = await sessionUpdated(this.cwd, this.sessionId);
                 this.syncedAt = changed ?? this.syncedAt;
                 this.sessionKnown = this.sessionKnown || changed !== null;
             }
+            this._cancellable = null;
+            for (const resolve of this._idleWaiters.splice(0))
+                resolve();
             this._record({kind: 'end', usage});
             this.updated = Date.now();
             if (!this._disposed)
