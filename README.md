@@ -108,7 +108,7 @@ gsettings --schemadir src/schemas set org.gnome.shell.extensions.claude-dock ask
 - Chats here are Claude Code sessions in `~/.claude/projects`, so anything said in them is also visible to the terminal and VS Code, and a session continued there replaces what this popup shows for it the next time you open it.
 - A chat without a folder has no tools, no MCP servers and no skills, and runs in an empty folder, so it can't touch your files.
 - **Stop** is Ctrl+C, so Claude Code saves the session and can be resumed; it is killed only if it hasn't exited after 4 seconds.
-- The popup keeps a small record of each chat in `~/.local/share/claude-dock/history.json` (readable only by you): title, folder, options, unsent text, a few recent messages for search and Up/Down recall. The conversation itself is in Claude Code's session file, so nothing is stored twice. Pasted images too large to send inline are kept in `~/.cache/claude-dock/` for a day.
+- The popup keeps a small record of each chat in `~/.local/share/claude-dock/history.json` (readable only by you): title, folder, options, unsent text, a few recent messages for search and Up/Down recall. The conversation itself is in Claude Code's session file, so nothing is stored twice. If the file is ever damaged, it is kept as `history-damaged-<time>.json` and you are told; copies made for PR reviews are then not cleaned up until you delete that file. Pasted images too large to send inline are kept in `~/.cache/claude-dock/` for a day.
 
 ## Develop
 

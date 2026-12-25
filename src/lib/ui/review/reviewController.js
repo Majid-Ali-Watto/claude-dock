@@ -226,10 +226,11 @@ export class ReviewController {
     /**
      * When the extension starts, with the saved chats loaded: old reviews go, and so do review copies no
      * chat uses (left by a crash, a reload or the history's cap) with Claude Code's sessions in them.
+     * Not while a damaged history is kept: its chats may use them.
      */
     async cleanUp() {
         await this.expire();
-        if (!this._panel.destroyed)
+        if (!this._panel.destroyed && !this._panel.store.historyDamaged)
             await removeUnusedCopies(this._panel.store.chats.map(c => c.cwd));
     }
 

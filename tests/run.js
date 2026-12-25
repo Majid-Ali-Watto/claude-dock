@@ -4,7 +4,7 @@
 import GLib from 'gi://GLib';
 import System from 'system';
 
-const FILES = ['client', 'markdown', 'completions', 'catalog', 'attachments', 'choices', 'usage', 'planUsage', 'promptRecall', 'git', 'review', 'locate', 'setup', 'manage', 'sessions', 'errors', 'tools', 'share'];
+const FILES = ['client', 'markdown', 'completions', 'catalog', 'attachments', 'choices', 'usage', 'planUsage', 'promptRecall', 'git', 'review', 'locate', 'setup', 'manage', 'sessions', 'errors', 'tools', 'share', 'history'];
 
 let failed = 0;
 let passed = 0;

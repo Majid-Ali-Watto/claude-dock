@@ -136,8 +136,10 @@ async function addDir(panel, chat, argument, cwd) {
         panel.say(`${argument} is not a folder.`);
         return;
     }
-    if (!chat.extraDirs.includes(dir))
+    if (!chat.extraDirs.includes(dir)) {
         chat.extraDirs.push(dir);
+        panel.store.save(); // kept with the chat, not only until the next message
+    }
     panel.say(`Claude can now use ${dir} in this chat.`);
 }
 

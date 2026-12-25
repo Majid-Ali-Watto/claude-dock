@@ -95,7 +95,11 @@ class ClaudeDockIndicator extends PanelMenu.Button {
 
         this._unsubscribe = this._store.subscribe((chat, finished, event) => this._chatChanged(chat, finished, event));
         this._store.load()
-            .then(() => this._store.chats && this._panel.review.cleanUp())
+            .then(damaged => {
+                if (damaged && this._store.chats)
+                    this._notify(null, 'Your chat list could not be read', `The damaged file was kept: ${damaged.replace(GLib.get_home_dir(), '~')}. Your conversations are still in Claude Code's session files.`);
+                return this._store.chats && this._panel.review.cleanUp();
+            })
             .then(() => cleanUpPastes())
             .catch(e => console.warn(`Claude Dock: ${e.message}`));
 

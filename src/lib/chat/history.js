@@ -4,11 +4,11 @@ import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 
 const MAX_SAVED_CHATS = 50;
+const DAMAGED_PREFIX = 'history-damaged-';
 
 /** Saves chats to a JSON file in the user's data folder. */
 export class ChatHistory {
-    constructor() {
-        const dir = GLib.build_filenamev([GLib.get_user_data_dir(), 'claude-dock']);
+    constructor(dir = GLib.build_filenamev([GLib.get_user_data_dir(), 'claude-dock'])) {
         this._file = Gio.File.new_for_path(GLib.build_filenamev([dir, 'history.json']));
         this._dir = dir;
         this._saving = false;
@@ -24,7 +24,8 @@ export class ChatHistory {
     /**
      * Resolves to {chats, cliCommands, folders, reviewRepo}: saved chat records (newest first),
      * the slash commands Claude Code last reported (or null), the folders the user picked and
-     * the repository last reviewed (or null).
+     * the repository last reviewed (or null). A file that can't be read is set aside, or the next
+     * save would replace it; `damaged` is then where it went.
      */
     async load() {
         try {
@@ -39,17 +40,48 @@ export class ChatHistory {
                 });
             });
             const data = JSON.parse(new TextDecoder().decode(bytes));
+            if (!Array.isArray(data?.chats))
+                throw new Error('it holds no list of chats');
             return {
-                chats: Array.isArray(data.chats) ? data.chats : [],
+                chats: data.chats,
                 cliCommands: data.cliCommands ?? null,
                 folders: Array.isArray(data.folders) ? data.folders : null,
                 reviewRepo: typeof data.reviewRepo === 'string' ? data.reviewRepo : null,
             };
         } catch (e) {
-            if (!(e instanceof GLib.Error && e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND)))
-                console.error(`Claude Dock: could not read chat history: ${e.message}`);
-            return {chats: [], cliCommands: null, folders: null, reviewRepo: null};
+            const empty = {chats: [], cliCommands: null, folders: null, reviewRepo: null};
+            if (e instanceof GLib.Error && e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND))
+                return empty;
+            console.error(`Claude Dock: could not read chat history: ${e.message}`);
+            return {...empty, damaged: this._setAside()};
         }
+    }
+
+    /** Moves the history file out of the way of the next save; returns where it is then. */
+    _setAside() {
+        const stamp = GLib.DateTime.new_now_local().format('%Y%m%d-%H%M%S');
+        const path = GLib.build_filenamev([this._dir, `${DAMAGED_PREFIX}${stamp}.json`]);
+        try {
+            this._file.move(Gio.File.new_for_path(path), Gio.FileCopyFlags.NONE, null, null);
+            return path;
+        } catch (e) {
+            console.error(`Claude Dock: could not set the damaged history aside: ${e.message}`);
+            return this._file.get_path();
+        }
+    }
+
+    /** True while a damaged history is kept: its chats, and what belongs to them, may still be wanted. */
+    hasDamaged() {
+        try {
+            const dir = GLib.Dir.open(this._dir, 0);
+            for (let name = dir.read_name(); name !== null; name = dir.read_name()) {
+                if (name.startsWith(DAMAGED_PREFIX))
+                    return true;
+            }
+        } catch {
+            // no folder yet
+        }
+        return false;
     }
 
     /** Saves the non-empty chats, newest first. Writes one at a time so the newest snapshot wins. */

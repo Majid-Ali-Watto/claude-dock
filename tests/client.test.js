@@ -1,6 +1,7 @@
 import GLib from 'gi://GLib';
+import Gio from 'gi://Gio';
 
-import {ReplyParser, requestArguments} from '../src/lib/claude/client.js';
+import {ClaudeClient, ReplyParser, requestArguments} from '../src/lib/claude/client.js';
 import {windowsFromRateLimit} from '../src/lib/claude/planUsage.js';
 import {equal, ok} from './assert.js';
 
@@ -153,4 +154,39 @@ export function argumentsForAFallbackModel() {
     equal(args[args.indexOf('--fallback-model') + 1], 'sonnet', 'fallback');
     equal(requestArguments({permissionMode: 'manual', model: 'opus', fallbackModel: 'opus'}).includes('--fallback-model'),
         false, 'not the same model');
+}
+
+// Stop must not wait out the kill timer when the CLI writes a lot after Ctrl+C (a full stdout pipe blocked it).
+export async function stopDoesNotWaitForWhatTheCliLeftRunning() {
+    const client = new ClaudeClient(null);
+    // The CLI exits on Ctrl+C, but a process it started keeps its output open.
+    client._command = {setting: '', argv: ['sh', '-c',
+        `trap 'exit 0' INT; sleep 6 & echo '{"type":"system","subtype":"init","session_id":"0f0e0d0c-0b0a-4909-8807-060504030201"}'; wait`]};
+    const cancellable = new Gio.Cancellable();
+    const started = GLib.get_monotonic_time();
+    await client.ask({content: [{type: 'text', text: 'hi'}], permissionMode: 'manual', workingDirectory: '/tmp',
+        cancellable, onInit: () => cancellable.cancel()}).catch(() => {});
+    const seconds = (GLib.get_monotonic_time() - started) / 1e6;
+    ok(seconds < 3, `stopping waits for the CLI only (took ${seconds.toFixed(1)} s)`);
+}
+
+export async function stopDoesNotStallOnOutput() {
+    const client = new ClaudeClient(null);
+    const junk = '{"type":"stream_event","pad":"' + 'x'.repeat(64) + '"}';
+    // Ignores Ctrl+C, then writes about 250 KB (more than a pipe holds) before it exits.
+    client._command = {setting: '', argv: ['sh', '-c',
+        `trap '' INT; echo '{"type":"system","subtype":"init","session_id":"0f0e0d0c-0b0a-4909-8807-060504030201"}'; ` +
+        `i=0; while [ $i -lt 4000 ]; do echo '${junk}'; i=$((i+1)); done; exit 0`]};
+    const cancellable = new Gio.Cancellable();
+    const started = GLib.get_monotonic_time();
+    let outcome = 'resolved';
+    try {
+        await client.ask({content: [{type: 'text', text: 'hi'}], permissionMode: 'manual', workingDirectory: '/tmp',
+            cancellable, onInit: () => cancellable.cancel()});
+    } catch (e) {
+        outcome = e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED) ? 'cancelled' : e.message;
+    }
+    const seconds = (GLib.get_monotonic_time() - started) / 1e6;
+    equal(outcome, 'cancelled', 'stopping rejects as cancelled');
+    ok(seconds < 3, `the CLI exits on its own after Ctrl+C (took ${seconds.toFixed(1)} s, the kill timer is 4 s)`);
 }

@@ -65,6 +65,7 @@ export class ChatPanel {
         this._active = null;
         this._destroyed = false;
         this._sessionsToken = 0;
+        this._openingSessions = new Set(); // session ids being read, so a second click doesn't make a second chat
         this._bodyName = 'chat'; // what the body shows (see showBody)
         this._folderMode = 'folder'; // what a pick in the folder list does: 'folder' or 'repo' (a review)
 
@@ -733,12 +734,23 @@ export class ChatPanel {
 
     // Opens a Claude Code session as a chat here; it stays the same session.
     async _openSession(session) {
+        // Two chats on one session would both write its file: a chat for it already (or one being made) is shown instead.
+        const existing = this.store.chats.find(c => c.sessionId === session.id);
+        if (existing) {
+            this.switchTo(existing);
+            return;
+        }
+        if (this._openingSessions.has(session.id))
+            return;
+        this._openingSessions.add(session.id);
         let chat;
         try {
             chat = await this.store.openSession(session);
         } catch (e) {
             this.say(`Could not open that conversation: ${e.message}`);
             return;
+        } finally {
+            this._openingSessions.delete(session.id);
         }
         if (!this._destroyed)
             this.switchTo(chat);

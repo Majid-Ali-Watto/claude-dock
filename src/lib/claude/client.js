@@ -162,9 +162,14 @@ export class ClaudeClient {
             if (cancelId)
                 cancellable.disconnect(cancelId);
             if (interrupted) {
-                // Keep reading open until it exits: it still writes its last message, and
-                // while it lives the session must not be resumed by anything else.
+                // Keep reading (and dropping) its output until it exits: it still writes its last message, and
+                // a full stdout pipe would block it until the kill timer. While it lives the session must not be resumed.
+                // Not until its output ends: a process Claude started may still hold that open.
+                const exited = new Gio.Cancellable();
+                const dropped = drain(lines, exited);
                 await waitForExit(proc);
+                exited.cancel();
+                await dropped;
             } else {
                 proc.force_exit(); // no-op if it already exited
             }
@@ -471,6 +476,15 @@ function closeStream(stream) {
             resolve();
         });
     });
+}
+
+// Reads and drops lines until the stream ends, fails or is cancelled.
+async function drain(stream, cancellable) {
+    try {
+        while (await readLine(stream, cancellable) !== null) {
+            // dropped
+        }
+    } catch {} // cancelled or broken: nothing more to read
 }
 
 function readLine(stream, cancellable) {

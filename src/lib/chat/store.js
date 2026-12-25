@@ -17,6 +17,8 @@ export class ChatStore {
         this.folders = [];
         // The repository last reviewed: offered first when a review is started.
         this.reviewRepo = null;
+        // A damaged history is kept: chats are missing from the list, so nothing may count as unused.
+        this.historyDamaged = false;
         this._listeners = new Set();
     }
 
@@ -29,11 +31,15 @@ export class ChatStore {
         return () => this._listeners.delete(listener);
     }
 
-    /** Reads the saved chats (those made meanwhile stay). */
+    /**
+     * Reads the saved chats (those made meanwhile stay). Resolves to where a damaged history file was
+     * moved, if it was.
+     */
     async load() {
-        const {chats: records, cliCommands, folders, reviewRepo} = await this._history.load();
+        const {chats: records, cliCommands, folders, reviewRepo, damaged} = await this._history.load();
         if (!this.chats)
-            return; // destroyed while loading
+            return null; // destroyed while loading
+        this.historyDamaged = Boolean(damaged) || this._history.hasDamaged();
         this.cliCommands ??= cliCommands;
         // Histories from before the folder list was saved start from the folders of their chats.
         this.folders = folders ?? [...new Set(records.map(r => r.cwd).filter(Boolean))];
@@ -48,6 +54,7 @@ export class ChatStore {
             }
         }
         this._emit(null, false);
+        return damaged ?? null;
     }
 
     /** A new chat, which is not saved until it has something in it. */
@@ -78,6 +85,8 @@ export class ChatStore {
 
     /** Writes the chats to disk and lets the views refresh. */
     save() {
+        if (!this.chats)
+            return; // destroyed: a check still running from load() finishes after it
         this._history.save(this.chats, {cliCommands: this.cliCommands, folders: this.folders, reviewRepo: this.reviewRepo});
     }
 
